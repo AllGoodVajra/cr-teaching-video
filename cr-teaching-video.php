@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       Teaching Video Widget
  * Plugin URI:        https://chamtrul-rinpoche.com/
- * GitHub Plugin URI: your-github-username/cr-teaching-video
+ * GitHub Plugin URI: nimrod-bz/cr-teaching-video
  * Update URI:        https://github.com/
  * Description:       One Elementor widget that plays YouTube videos, YouTube playlists, Vimeo videos and self-hosted files from a custom field, with a fully stylable lightbox. Works out the platform on its own, so no source field and no Dynamic Visibility are needed.
  * Version:           1.4.0
