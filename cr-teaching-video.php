@@ -2,10 +2,10 @@
 /**
  * Plugin Name:       Teaching Video Widget
  * Plugin URI:        https://chamtrul-rinpoche.com/
- * GitHub Plugin URI: nimrod-bz/cr-teaching-video
+ * GitHub Plugin URI: your-github-username/cr-teaching-video
  * Update URI:        https://github.com/
  * Description:       One Elementor widget that plays YouTube videos, YouTube playlists, Vimeo videos and self-hosted files from a custom field, with a fully stylable lightbox. Works out the platform on its own, so no source field and no Dynamic Visibility are needed.
- * Version:           1.3.0
+ * Version:           1.4.0
  * Requires at least: 6.0
  * Requires PHP:      7.4
  * Author:            Built for chamtrul-rinpoche.com
@@ -45,6 +45,14 @@
  * over untouched.
  *
  * ---------------------------------------------------------------------------
+ * WHAT IS NEW IN 1.4.0
+ *
+ * - Vimeo thumbnails. The poster image is fetched from Vimeo and cached for a
+ *   month, with a per-page limit so a large grid never stalls.
+ * - Optional duration badge straight from Vimeo when the Length field is empty.
+ * - A "Refresh video thumbnails" link on the Plugins screen.
+ *
+ * ---------------------------------------------------------------------------
  * UPDATES
  *
  * Put the plugin in a GitHub repository, change the "GitHub Plugin URI"
@@ -67,7 +75,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'CR_TEACHING_VIDEO_VERSION', '1.3.0' );
+define( 'CR_TEACHING_VIDEO_VERSION', '1.4.0' );
 
 /* ========================================================================== *
  * 1. THE URL READER
@@ -94,6 +102,8 @@ if ( ! function_exists( 'cr_video_parse_url' ) ) {
 			'embed'    => '',
 			'thumb'    => '',
 			'file'     => '',
+			'id'       => '',
+			'hash'     => '',
 			'raw'      => $url,
 		);
 
@@ -184,6 +194,7 @@ if ( ! function_exists( 'cr_video_parse_url' ) ) {
 			}
 
 			$out['embed'] = add_query_arg( $args, $base );
+			$out['id']    = ( '' !== $video_id ) ? $video_id : $list_id;
 
 			return $out;
 		}
@@ -217,6 +228,8 @@ if ( ! function_exists( 'cr_video_parse_url' ) ) {
 
 			$out['provider'] = 'vimeo';
 			$out['embed']    = empty( $args ) ? $base : add_query_arg( $args, $base );
+			$out['id']       = $id;
+			$out['hash']     = $hash;
 
 			return $out;
 		}
@@ -224,6 +237,114 @@ if ( ! function_exists( 'cr_video_parse_url' ) ) {
 		/* ---------------- Anything else: an outbound link ---------------- */
 
 		return $out;
+	}
+}
+
+
+/* ========================================================================== *
+ * 1b. VIMEO LOOKUP
+ *
+ * Vimeo has no predictable thumbnail address the way YouTube does, so the
+ * poster image has to be asked for. The answer is cached for a month, and no
+ * more than a handful of lookups happen on any single page load, so a grid of
+ * forty videos never turns into forty waiting HTTP requests.
+ * ========================================================================== */
+
+if ( ! function_exists( 'cr_video_cache_version' ) ) {
+	function cr_video_cache_version() {
+		return (int) get_option( 'cr_tv_cache_ver', 1 );
+	}
+}
+
+if ( ! function_exists( 'cr_video_format_duration' ) ) {
+	function cr_video_format_duration( $seconds ) {
+		$seconds = (int) $seconds;
+		if ( $seconds <= 0 ) {
+			return '';
+		}
+		$h = intdiv( $seconds, 3600 );
+		$m = intdiv( $seconds % 3600, 60 );
+		$s = $seconds % 60;
+		return $h
+			? sprintf( '%d:%02d:%02d', $h, $m, $s )
+			: sprintf( '%02d:%02d', $m, $s );
+	}
+}
+
+if ( ! function_exists( 'cr_video_vimeo_meta' ) ) {
+	/**
+	 * Thumbnail, duration and title for a Vimeo video.
+	 *
+	 * @param string $id   Numeric Vimeo id.
+	 * @param string $hash Private-link hash, when the video has one.
+	 * @return array|null  thumb, duration, title
+	 */
+	function cr_video_vimeo_meta( $id, $hash = '' ) {
+
+		static $budget = null;
+
+		$id = preg_replace( '/[^0-9]/', '', (string) $id );
+
+		if ( '' === $id ) {
+			return null;
+		}
+
+		$key    = 'cr_tv_vim' . cr_video_cache_version() . '_' . md5( $id . '|' . $hash );
+		$cached = get_transient( $key );
+
+		if ( is_array( $cached ) ) {
+			return $cached;
+		}
+		if ( 'none' === $cached ) {
+			return null;
+		}
+
+		if ( null === $budget ) {
+			/**
+			 * How many Vimeo lookups one page load may make. Anything beyond
+			 * this falls back to the featured image and is picked up on a
+			 * later visit, once the earlier ones are cached.
+			 */
+			$budget = (int) apply_filters( 'cr_video_vimeo_lookup_budget', 4 );
+		}
+
+		if ( $budget < 1 ) {
+			return null;
+		}
+
+		$budget--;
+
+		$page = 'https://vimeo.com/' . $id . ( '' !== $hash ? '/' . $hash : '' );
+
+		$response = wp_remote_get(
+			'https://vimeo.com/api/oembed.json?width=1280&url=' . rawurlencode( $page ),
+			array(
+				'timeout' => 8,
+				'headers' => array( 'User-Agent' => 'WordPress/' . get_bloginfo( 'version' ) . '; ' . home_url() ),
+			)
+		);
+
+		if ( is_wp_error( $response ) || 200 !== (int) wp_remote_retrieve_response_code( $response ) ) {
+			set_transient( $key, 'none', 6 * HOUR_IN_SECONDS );
+			return null;
+		}
+
+		$body = json_decode( wp_remote_retrieve_body( $response ), true );
+
+		if ( empty( $body['thumbnail_url'] ) && empty( $body['duration'] ) ) {
+			set_transient( $key, 'none', 6 * HOUR_IN_SECONDS );
+			return null;
+		}
+
+		$data = array(
+			'thumb'    => isset( $body['thumbnail_url'] ) ? (string) $body['thumbnail_url'] : '',
+			'duration' => isset( $body['duration'] ) ? (int) $body['duration'] : 0,
+			'title'    => isset( $body['title'] ) ? (string) $body['title'] : '',
+		);
+
+		set_transient( $key, $data, 30 * DAY_IN_SECONDS );
+
+		return $data;
 	}
 }
 
@@ -705,6 +826,34 @@ add_action(
 							'type'      => \Elementor\Controls_Manager::TEXT,
 							'default'   => 'length',
 							'condition' => array( 'show_badge' => 'yes' ),
+						)
+					);
+
+					$this->add_control(
+						'vimeo_thumbs',
+						array(
+							'label'        => __( 'Fetch Vimeo thumbnails', 'cr-teaching-video' ),
+							'type'         => \Elementor\Controls_Manager::SWITCHER,
+							'default'      => 'yes',
+							'return_value' => 'yes',
+							'description'  => __( 'Vimeo has no fixed thumbnail address, so it has to be asked for. The answer is cached for a month. Turn this off to use only the featured image.', 'cr-teaching-video' ),
+							'separator'    => 'before',
+							'condition'    => array( 'display' => 'lightbox' ),
+						)
+					);
+
+					$this->add_control(
+						'duration_fallback',
+						array(
+							'label'        => __( 'Use the real duration when Length is empty', 'cr-teaching-video' ),
+							'type'         => \Elementor\Controls_Manager::SWITCHER,
+							'default'      => '',
+							'return_value' => 'yes',
+							'description'  => __( 'Reads the running time from Vimeo and shows it in the badge. Useful while a library is still being filled in.', 'cr-teaching-video' ),
+							'condition'    => array(
+								'display'    => 'lightbox',
+								'show_badge' => 'yes',
+							),
 						)
 					);
 
@@ -1830,6 +1979,23 @@ add_action(
 						? get_the_post_thumbnail_url( $post_id, 'large' )
 						: '';
 
+					$vimeo_meta = null;
+
+					// Vimeo posters have to be asked for, so only do it when the
+					// thumbnail would actually be used.
+					$needs_provider_thumb = ( 'custom' !== $s['thumb_source'] )
+						&& ( 'auto' === $s['thumb_source'] || '' === $featured );
+
+					if ( 'vimeo' === $video['provider']
+						&& '' === $video['thumb']
+						&& $needs_provider_thumb
+						&& 'yes' === $this->sget( $s, 'vimeo_thumbs', 'yes' ) ) {
+						$vimeo_meta = cr_video_vimeo_meta( $video['id'], $video['hash'] );
+						if ( ! empty( $vimeo_meta['thumb'] ) ) {
+							$video['thumb'] = $vimeo_meta['thumb'];
+						}
+					}
+
 					$thumb = '';
 					switch ( $s['thumb_source'] ) {
 						case 'custom':
@@ -1845,6 +2011,18 @@ add_action(
 					$badge = '';
 					if ( 'yes' === $s['show_badge'] && $post_id && ! empty( $s['badge_field'] ) ) {
 						$badge = get_post_meta( $post_id, trim( $s['badge_field'] ), true );
+					}
+
+					if ( 'yes' === $s['show_badge']
+						&& '' === trim( (string) $badge )
+						&& 'yes' === $this->sget( $s, 'duration_fallback' )
+						&& 'vimeo' === $video['provider'] ) {
+						if ( null === $vimeo_meta ) {
+							$vimeo_meta = cr_video_vimeo_meta( $video['id'], $video['hash'] );
+						}
+						if ( ! empty( $vimeo_meta['duration'] ) ) {
+							$badge = cr_video_format_duration( $vimeo_meta['duration'] );
+						}
 					}
 
 					/* Lightbox styling travels with the trigger, because the
@@ -2388,7 +2566,55 @@ add_action(
 );
 
 /* ========================================================================== *
- * 5. FRIENDLY NOTICE IF ELEMENTOR IS NOT RUNNING
+ * 5. CLEARING THE CACHED VIMEO THUMBNAILS
+ *
+ * Bumping a version number invalidates every cached lookup at once, which
+ * works whatever object cache the site is running.
+ * ========================================================================== */
+
+add_filter(
+	'plugin_action_links_' . plugin_basename( __FILE__ ),
+	function ( $links ) {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			return $links;
+		}
+		$links[] = sprintf(
+			'<a href="%s">%s</a>',
+			esc_url( wp_nonce_url( add_query_arg( 'cr-tv-flush', '1', admin_url( 'plugins.php' ) ), 'cr-tv-flush' ) ),
+			esc_html__( 'Refresh video thumbnails', 'cr-teaching-video' )
+		);
+		return $links;
+	}
+);
+
+add_action(
+	'admin_init',
+	function () {
+		if ( empty( $_GET['cr-tv-flush'] ) || ! current_user_can( 'manage_options' ) ) {
+			return;
+		}
+		if ( ! isset( $_GET['_wpnonce'] ) || ! wp_verify_nonce( sanitize_key( wp_unslash( $_GET['_wpnonce'] ) ), 'cr-tv-flush' ) ) {
+			return;
+		}
+		update_option( 'cr_tv_cache_ver', cr_video_cache_version() + 1 );
+		wp_safe_redirect( admin_url( 'plugins.php?cr-tv-flushed=1' ) );
+		exit;
+	}
+);
+
+add_action(
+	'admin_notices',
+	function () {
+		if ( ! empty( $_GET['cr-tv-flushed'] ) && current_user_can( 'manage_options' ) ) {
+			echo '<div class="notice notice-success is-dismissible"><p>'
+				. esc_html__( 'Teaching Video Widget: cached Vimeo thumbnails cleared. They will be fetched again as pages are viewed.', 'cr-teaching-video' )
+				. '</p></div>';
+		}
+	}
+);
+
+/* ========================================================================== *
+ * 6. FRIENDLY NOTICE IF ELEMENTOR IS NOT RUNNING
  * ========================================================================== */
 
 add_action(

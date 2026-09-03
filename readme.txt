@@ -1,7 +1,7 @@
 === Teaching Video Widget ===
 Requires at least: 6.0
 Requires PHP: 7.4
-Stable tag: 1.3.0
+Stable tag: 1.4.0
 License: GPLv2 or later
 
 One Elementor widget that plays YouTube videos, YouTube playlists, Vimeo
@@ -72,8 +72,14 @@ quietly stopping.
 
 == Notes ==
 
-Vimeo has no fixed thumbnail address, so Vimeo items use the featured image,
-or a plain tile with a play button if there is none.
+Vimeo thumbnails are fetched from Vimeo's own API at 1280 wide and cached for
+a month, because Vimeo has no predictable thumbnail address the way YouTube
+does. No more than four lookups happen on any one page load, so a large grid
+never stalls waiting for them; the rest fill in as pages are viewed. Use the
+"Refresh video thumbnails" link on the Plugins screen to clear the cache.
+
+The image is served from Vimeo's own CDN rather than copied onto your site,
+which is the same way the YouTube thumbnails already work.
 
 Each item also gets a CSS class naming its source (cr-video--youtube,
 cr-video--youtube-playlist, cr-video--vimeo, cr-video--file), so playlists
