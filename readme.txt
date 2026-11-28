@@ -1,7 +1,7 @@
 === Teaching Video Widget ===
 Requires at least: 6.0
 Requires PHP: 7.4
-Stable tag: 1.7.1
+Stable tag: 1.7.2
 License: GPLv2 or later
 
 One Elementor widget that plays YouTube videos, YouTube playlists, Vimeo

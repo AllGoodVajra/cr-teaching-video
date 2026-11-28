@@ -5,7 +5,7 @@
  * GitHub Plugin URI: AllGoodVajra/cr-teaching-video
  * Update URI:        https://github.com/AllGoodVajra/cr-teaching-video
  * Description:       One Elementor widget that plays YouTube videos, YouTube playlists, Vimeo videos and self-hosted files from a custom field, with a fully stylable lightbox. Works out the platform on its own, so no source field and no Dynamic Visibility are needed.
- * Version:           1.7.1
+ * Version:           1.7.2
  * Requires at least: 6.0
  * Requires PHP:      7.4
  * Author:            Built for chamtrul-rinpoche.com
@@ -53,6 +53,11 @@
  * - A "Refresh video thumbnails" link on the Plugins screen.
  *
  * ---------------------------------------------------------------------------
+ * WHAT IS NEW IN 1.7.2
+ *
+ * - Update checks ignore an old GitHub token in wp-config.php that GitHub
+ *   rejects, now that the repository is public.
+ *
  * WHAT IS NEW IN 1.7.1
  *
  * - The parts list can be told never to grow taller than the player (from the
@@ -175,7 +180,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'CR_TEACHING_VIDEO_VERSION', '1.7.1' );
+define( 'CR_TEACHING_VIDEO_VERSION', '1.7.2' );
 
 /* ========================================================================== *
  * 1. THE URL READER
@@ -5107,6 +5112,13 @@ if ( ! class_exists( 'CR_TV_GitHub_Updater' ) ) {
 			$this->cache_key = 'cr_tv_gh_' . md5( $this->repo );
 			$this->token     = defined( 'CR_TV_GITHUB_TOKEN' ) ? trim( (string) CR_TV_GITHUB_TOKEN ) : '';
 
+			// The repository is public now. An old token left in wp-config.php
+			// that GitHub rejects would block every check, so once it has been
+			// seen to fail while the public address works, it is left out.
+			if ( '' !== $this->token && get_transient( $this->cache_key . '_skip_token' ) ) {
+				$this->token = '';
+			}
+
 			add_filter( 'pre_set_site_transient_update_plugins', array( $this, 'inject' ) );
 			add_filter( 'plugins_api', array( $this, 'details' ), 10, 3 );
 			add_filter( 'upgrader_source_selection', array( $this, 'fix_folder' ), 10, 4 );
@@ -5150,6 +5162,22 @@ if ( ! class_exists( 'CR_TV_GitHub_Updater' ) ) {
 					'headers' => $this->api_headers(),
 				)
 			);
+
+			if ( '' !== $this->token && ! is_wp_error( $response )
+				&& in_array( (int) wp_remote_retrieve_response_code( $response ), array( 401, 403 ), true ) ) {
+				$this->token = '';
+				$retry       = wp_remote_get(
+					'https://api.github.com/repos/' . $this->repo . '/releases/latest',
+					array(
+						'timeout' => 10,
+						'headers' => $this->api_headers(),
+					)
+				);
+				if ( ! is_wp_error( $retry ) && 200 === (int) wp_remote_retrieve_response_code( $retry ) ) {
+					set_transient( $this->cache_key . '_skip_token', 1, WEEK_IN_SECONDS );
+					$response = $retry;
+				}
+			}
 
 			if ( ! is_wp_error( $response ) && 404 === (int) wp_remote_retrieve_response_code( $response ) && '' === $this->token ) {
 				// No release published yet: fall back to the newest tag.
