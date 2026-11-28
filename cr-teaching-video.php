@@ -2,10 +2,10 @@
 /**
  * Plugin Name:       Teaching Video Widget
  * Plugin URI:        https://chamtrul-rinpoche.com/
- * GitHub Plugin URI: nimrod-bz/cr-teaching-video
- * Update URI:        https://github.com/
+ * GitHub Plugin URI: AllGoodVajra/cr-teaching-video
+ * Update URI:        https://github.com/AllGoodVajra/cr-teaching-video
  * Description:       One Elementor widget that plays YouTube videos, YouTube playlists, Vimeo videos and self-hosted files from a custom field, with a fully stylable lightbox. Works out the platform on its own, so no source field and no Dynamic Visibility are needed.
- * Version:           1.4.0
+ * Version:           1.7.0
  * Requires at least: 6.0
  * Requires PHP:      7.4
  * Author:            Built for chamtrul-rinpoche.com
@@ -53,6 +53,88 @@
  * - A "Refresh video thumbnails" link on the Plugins screen.
  *
  * ---------------------------------------------------------------------------
+ * WHAT IS NEW IN 1.6.3
+ *
+ * - Every on/off switch can now actually be switched off. Elementor saves an
+ *   empty value for a switch that is off, which was indistinguishable from
+ *   "never set", so any switch that started on could not be turned off. That
+ *   affected eleven of them, including "Show the number".
+ * - "Tallest the list may get" works. The previous version wrote an inline
+ *   max-height onto the list, and an inline style beats anything the Style
+ *   tab writes, so the control could never win. The list is capped from the
+ *   Style tab like every other control now.
+ * - New heading above the parts, showing the title of the teaching or wording
+ *   of your own, with its own full set of style controls. It sits above the
+ *   scrolling area, so it stays put while the parts scroll under it.
+ *
+ * ---------------------------------------------------------------------------
+ * WHAT IS NEW IN 1.6.2
+ *
+ * - Fixed: playlist list collapsing to 0px height when pl_maxh was left at 0.
+ * - Fixed: multi-part teachings defaulting to 'link' instead of showing the
+ *   playlist on inline players.
+ * - Added inline style override and script guard to uncollapse any playlists
+ *   affected by cached max-height: 0px.
+ * - Enhanced repeater subfield reading to support array format with url keys.
+ *
+ * ---------------------------------------------------------------------------
+ * WHAT IS NEW IN 1.6.1
+ *
+ * - Players are now built with DOM calls instead of being written out as
+ *   HTML text. Caching plugins that lazy-load iframes rewrite anything
+ *   shaped like an iframe tag in the page source, including inside a
+ *   JavaScript string, which broke the whole script and with it the
+ *   lightbox. Nothing in the script looks like a tag any more.
+ *
+ * ---------------------------------------------------------------------------
+ * WHAT IS NEW IN 1.6.0
+ *
+ * - A teaching filmed over several sittings is one post with several parts,
+ *   read from a JetEngine repeater field called "parts"
+ * - Parts can mix YouTube, Vimeo and self-hosted files in one teaching, in
+ *   whatever order the repeater rows are in
+ * - One player with a list of parts beside it, switching in place with no
+ *   page reload, and a web address per part such as ?part=3
+ * - In a listing, a teaching in parts links to its own page and carries a
+ *   parts count on the thumbnail, so a card reads as one teaching
+ * - Optionally starts the next part when one finishes
+ * - Vimeo posters for parts that are not on screen are collected after the
+ *   page has loaded, so a long teaching never holds up an archive
+ * - Courtesy line built in, from source-name and source-url
+ * - Self-hosted files now use the thumbnail as a poster instead of showing
+ *   a black rectangle before play
+ *
+ * ---------------------------------------------------------------------------
+ * WHAT IS NEW IN 1.5.0
+ *
+ * Full styling control, everywhere.
+ *
+ * The lightbox is added to the end of the page, outside the widget, so until
+ * now Elementor could not reach it and only a handful of hand-written options
+ * were available. It now carries the widget's element id, and every style rule
+ * is scoped to that id, which means ordinary Elementor controls work on it:
+ * borders, box shadows, gradients, CSS filters, typography, responsive values
+ * and hover states.
+ *
+ * - Close button: icon from the icon library, six positions, its own x and y
+ *   offsets, size, icon size, padding, corner rounding per corner, background
+ *   or gradient, border, box shadow, CSS filters, opacity, rotate and scale on
+ *   hover, and an adjustable transition speed. All responsive.
+ * - Lightbox: vertical position, padding, width, shape, frame colour, corner
+ *   rounding, border, box shadow. Backdrop takes a colour or a gradient.
+ * - Lightbox title: full typography, colour, text shadow, alignment, margin.
+ * - Play button: padding, real box shadow control, CSS filters and rotate, on
+ *   both normal and hover.
+ * - Thumbnail: the two fixed sliders are replaced by Elementor's CSS Filters
+ *   (blur, brightness, contrast, saturation, hue), plus rotate, on both states.
+ * - Duration badge: box shadow, text shadow and CSS filters.
+ *
+ * Note for anyone upgrading from 1.4.0: the close button, the thumbnail
+ * grayscale and brightness sliders and the play button drop shadow were
+ * replaced by richer controls, so those three need setting again. The built-in
+ * defaults are sensible, so nothing looks broken in the meantime.
+ *
+ * ---------------------------------------------------------------------------
  * UPDATES
  *
  * Put the plugin in a GitHub repository, change the "GitHub Plugin URI"
@@ -75,7 +157,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'CR_TEACHING_VIDEO_VERSION', '1.4.0' );
+define( 'CR_TEACHING_VIDEO_VERSION', '1.7.0' );
 
 /* ========================================================================== *
  * 1. THE URL READER
@@ -275,11 +357,15 @@ if ( ! function_exists( 'cr_video_vimeo_meta' ) ) {
 	/**
 	 * Thumbnail, duration and title for a Vimeo video.
 	 *
-	 * @param string $id   Numeric Vimeo id.
-	 * @param string $hash Private-link hash, when the video has one.
+	 * @param string $id         Numeric Vimeo id.
+	 * @param string $hash       Private-link hash, when the video has one.
+	 * @param bool   $cache_only Answer from the cache or not at all. Used for
+	 *                           the parts of a playlist that are not on screen
+	 *                           yet, so a seven-part teaching cannot spend the
+	 *                           whole page's lookup budget before it is needed.
 	 * @return array|null  thumb, duration, title
 	 */
-	function cr_video_vimeo_meta( $id, $hash = '' ) {
+	function cr_video_vimeo_meta( $id, $hash = '', $cache_only = false ) {
 
 		static $budget = null;
 
@@ -296,6 +382,10 @@ if ( ! function_exists( 'cr_video_vimeo_meta' ) ) {
 			return $cached;
 		}
 		if ( 'none' === $cached ) {
+			return null;
+		}
+
+		if ( $cache_only ) {
 			return null;
 		}
 
@@ -349,6 +439,174 @@ if ( ! function_exists( 'cr_video_vimeo_meta' ) ) {
 }
 
 /* ========================================================================== *
+ * 1c. THE PARTS REPEATER
+ *
+ * A teaching filmed in several sittings is one post with several parts, held
+ * in a JetEngine repeater field. This reads that field without caring how
+ * JetEngine happened to store it, because that has changed between versions
+ * and can differ again depending on how a row was written.
+ * ========================================================================== */
+
+if ( ! function_exists( 'cr_video_parse_hms' ) ) {
+	/**
+	 * Turn "1:02:03", "8:15" or "45" into seconds. Returns 0 when unreadable,
+	 * so a missing or mistyped length never breaks a running total.
+	 *
+	 * @param string $value Duration written the way a person would write it.
+	 * @return int Seconds.
+	 */
+	function cr_video_parse_hms( $value ) {
+
+		$value = trim( (string) $value );
+
+		if ( '' === $value || ! preg_match( '/^[0-9:.\s]+$/', $value ) ) {
+			return 0;
+		}
+
+		$bits  = array_reverse( array_map( 'intval', explode( ':', $value ) ) );
+		$total = 0;
+		$mult  = array( 1, 60, 3600 );
+
+		foreach ( $bits as $i => $bit ) {
+			if ( ! isset( $mult[ $i ] ) ) {
+				break;
+			}
+			$total += $bit * $mult[ $i ];
+		}
+
+		return $total;
+	}
+}
+
+if ( ! function_exists( 'cr_video_row_value' ) ) {
+	/**
+	 * Pull one value out of a repeater row, trying a few spellings of the key.
+	 * JetEngine sub-fields are named by hand, so a hyphen can easily become an
+	 * underscore without anyone noticing until the front end goes blank.
+	 *
+	 * @param array $row     One repeater row.
+	 * @param array $aliases Key names to try, best first.
+	 * @return string
+	 */
+	function cr_video_row_value( $row, $aliases ) {
+
+		foreach ( $aliases as $key ) {
+			if ( ! isset( $row[ $key ] ) ) {
+				continue;
+			}
+			$val = $row[ $key ];
+			if ( is_array( $val ) ) {
+				if ( isset( $val['url'] ) && is_scalar( $val['url'] ) && '' !== trim( (string) $val['url'] ) ) {
+					return trim( (string) $val['url'] );
+				}
+			} elseif ( is_scalar( $val ) && '' !== trim( (string) $val ) ) {
+				return trim( (string) $val );
+			}
+		}
+
+		return '';
+	}
+}
+
+if ( ! function_exists( 'cr_video_get_parts' ) ) {
+	/**
+	 * Read the parts of a teaching.
+	 *
+	 * Row order is play order and is never sorted. Rows without an address are
+	 * dropped, because an empty row is a half-finished edit rather than a part.
+	 *
+	 * @param int    $post_id Post to read.
+	 * @param string $field   Repeater field name.
+	 * @return array List of arrays with title, url and length.
+	 */
+	function cr_video_get_parts( $post_id, $field = 'parts' ) {
+
+		$post_id = (int) $post_id;
+		$field   = trim( (string) $field );
+
+		if ( ! $post_id || '' === $field ) {
+			return array();
+		}
+
+		$raw = get_post_meta( $post_id, $field, true );
+
+		// JetEngine has stored repeaters as a real array, as JSON and as a
+		// serialized string at different times. Accept all three.
+		if ( is_string( $raw ) ) {
+			$raw = trim( $raw );
+			if ( '' === $raw ) {
+				return array();
+			}
+			$decoded = json_decode( $raw, true );
+			if ( is_array( $decoded ) ) {
+				$raw = $decoded;
+			} else {
+				$unserialized = maybe_unserialize( $raw );
+				$raw          = is_array( $unserialized ) ? $unserialized : array();
+			}
+		}
+
+		if ( ! is_array( $raw ) || empty( $raw ) ) {
+			return array();
+		}
+
+		$parts = array();
+
+		foreach ( $raw as $row ) {
+
+			if ( ! is_array( $row ) ) {
+				continue;
+			}
+
+			$url = cr_video_row_value( $row, array( 'part-url', 'part_url', 'url', 'video-url', 'video_url', 'link' ) );
+
+			if ( '' === $url ) {
+				continue;
+			}
+
+			$parts[] = array(
+				'title'  => cr_video_row_value( $row, array( 'part-title', 'part_title', 'title', 'name', 'label' ) ),
+				'url'    => $url,
+				'length' => cr_video_row_value( $row, array( 'part-length', 'part_length', 'length', 'duration', 'time' ) ),
+			);
+		}
+
+		/**
+		 * Last chance to change the parts of a teaching before they are drawn.
+		 *
+		 * @param array $parts   Rows with title, url and length.
+		 * @param int   $post_id Post the rows belong to.
+		 */
+		return apply_filters( 'cr_video_parts', $parts, $post_id );
+	}
+}
+
+if ( ! function_exists( 'cr_video_parts_runtime' ) ) {
+	/**
+	 * Combined running time of a set of parts, already formatted.
+	 * Returns an empty string unless every part has a readable length, since a
+	 * total that quietly leaves one part out is worse than no total at all.
+	 *
+	 * @param array $parts Rows from cr_video_get_parts().
+	 * @return string
+	 */
+	function cr_video_parts_runtime( $parts ) {
+
+		$total = 0;
+
+		foreach ( $parts as $part ) {
+			$seconds = cr_video_parse_hms( $part['length'] );
+			if ( $seconds < 1 ) {
+				return '';
+			}
+			$total += $seconds;
+		}
+
+		return $total > 0 ? cr_video_format_duration( $total ) : '';
+	}
+}
+
+/* ========================================================================== *
  * 2. STYLES AND LIGHTBOX SCRIPT
  * ========================================================================== */
 
@@ -364,28 +622,28 @@ if ( ! function_exists( 'cr_video_assets' ) ) {
 .cr-video__media{position:absolute;top:0;left:0;width:100%;height:100%;
   overflow:hidden;border-radius:inherit}
 .cr-video__media img{width:100%;height:100%;object-fit:cover;display:block;margin:0;
-  filter:grayscale(var(--cr-gray,0)) brightness(var(--cr-bright,1));
-  transform:scale(var(--cr-zoom,1));
-  transition:transform var(--cr-speed,.35s) ease, filter var(--cr-speed,.35s) ease}
+  transform:rotate(var(--cr-rot,0deg)) scale(var(--cr-zoom,1));
+  transition:transform var(--cr-speed,.35s) ease, filter var(--cr-speed,.35s) ease,
+    opacity var(--cr-speed,.35s) ease}
 .cr-video__frame > iframe,
 .cr-video__frame > video{position:absolute;top:0;left:0;width:100%;height:100%;
   border:0;display:block;margin:0;border-radius:inherit;background:#000}
-button.cr-video__frame{cursor:pointer;appearance:none;-webkit-appearance:none;
-  font:inherit;color:inherit;text-align:left}
-button.cr-video__frame:focus-visible{outline:3px solid var(--cr-accent,#c8813a);
+:is(button,a).cr-video__frame{cursor:pointer;appearance:none;-webkit-appearance:none;
+  font:inherit;color:inherit;text-align:left;text-decoration:none}
+:is(button,a).cr-video__frame:focus-visible{outline:3px solid var(--cr-accent,#c8813a);
   outline-offset:3px}
-button.cr-video__frame:hover .cr-video__media img{
-  filter:grayscale(var(--cr-gray-h,var(--cr-gray,0))) brightness(var(--cr-bright-h,var(--cr-bright,1)));
-  transform:scale(var(--cr-zoom-h,1))}
+:is(button,a).cr-video__frame:hover .cr-video__media img{
+  transform:rotate(var(--cr-rot-h,var(--cr-rot,0deg))) scale(var(--cr-zoom-h,1))}
 
 .cr-video__overlay{position:absolute;top:0;left:0;width:100%;height:100%;
   background:rgba(0,0,0,.18);opacity:1;pointer-events:none;border-radius:inherit;
   transition:opacity var(--cr-speed,.35s) ease, background var(--cr-speed,.35s) ease}
 .cr-video__overlay--hover{opacity:0}
-button.cr-video__frame:hover .cr-video__overlay--base{opacity:0}
-button.cr-video__frame:hover .cr-video__overlay--hover{opacity:1}
+:is(button,a).cr-video__frame:hover .cr-video__overlay--base{opacity:0}
+:is(button,a).cr-video__frame:hover .cr-video__overlay--hover{opacity:1}
 
 .cr-video__play{position:absolute;z-index:3;display:grid;place-items:center;
+  box-sizing:border-box;
   width:var(--cr-play-size,68px);height:var(--cr-play-size,68px);
   border-radius:var(--cr-play-radius,50%);
   background:var(--cr-play-bg,rgba(255,255,255,.92));
@@ -394,6 +652,7 @@ button.cr-video__frame:hover .cr-video__overlay--hover{opacity:1}
   box-shadow:var(--cr-play-shadow,0 4px 20px rgba(0,0,0,.35));
   transition:transform var(--cr-speed,.35s) ease, background var(--cr-speed,.35s) ease,
     color var(--cr-speed,.35s) ease, border-color var(--cr-speed,.35s) ease,
+    box-shadow var(--cr-speed,.35s) ease, filter var(--cr-speed,.35s) ease,
     opacity var(--cr-speed,.35s) ease;
   pointer-events:none}
 .cr-video__icon{display:grid;place-items:center;line-height:1;color:inherit;
@@ -404,29 +663,29 @@ button.cr-video__frame:hover .cr-video__overlay--hover{opacity:1}
 .cr-video__play--triangle .cr-video__icon{transform:translateX(6%)}
 
 .cr-video--pos-center .cr-video__play{top:50%;left:50%;
-  transform:translate(-50%,-50%) scale(var(--cr-play-scale,1))}
-.cr-video--pos-center button.cr-video__frame:hover .cr-video__play{
-  transform:translate(-50%,-50%) scale(var(--cr-play-scale-h,1.08))}
+  transform:translate(-50%,-50%) rotate(var(--cr-play-rot,0deg)) scale(var(--cr-play-scale,1))}
+.cr-video--pos-center :is(button,a).cr-video__frame:hover .cr-video__play{
+  transform:translate(-50%,-50%) rotate(var(--cr-play-rot-h,var(--cr-play-rot,0deg))) scale(var(--cr-play-scale-h,1.08))}
 .cr-video--pos-tl .cr-video__play{top:var(--cr-play-off,14px);left:var(--cr-play-off,14px);
-  transform:scale(var(--cr-play-scale,1))}
+  transform:rotate(var(--cr-play-rot,0deg)) scale(var(--cr-play-scale,1))}
 .cr-video--pos-tr .cr-video__play{top:var(--cr-play-off,14px);right:var(--cr-play-off,14px);
-  transform:scale(var(--cr-play-scale,1))}
+  transform:rotate(var(--cr-play-rot,0deg)) scale(var(--cr-play-scale,1))}
 .cr-video--pos-bl .cr-video__play{bottom:var(--cr-play-off,14px);left:var(--cr-play-off,14px);
-  transform:scale(var(--cr-play-scale,1))}
+  transform:rotate(var(--cr-play-rot,0deg)) scale(var(--cr-play-scale,1))}
 .cr-video--pos-br .cr-video__play{bottom:var(--cr-play-off,14px);right:var(--cr-play-off,14px);
-  transform:scale(var(--cr-play-scale,1))}
-.cr-video--pos-tl button.cr-video__frame:hover .cr-video__play,
-.cr-video--pos-tr button.cr-video__frame:hover .cr-video__play,
-.cr-video--pos-bl button.cr-video__frame:hover .cr-video__play,
-.cr-video--pos-br button.cr-video__frame:hover .cr-video__play{
-  transform:scale(var(--cr-play-scale-h,1.08))}
-button.cr-video__frame:hover .cr-video__play{
+  transform:rotate(var(--cr-play-rot,0deg)) scale(var(--cr-play-scale,1))}
+.cr-video--pos-tl :is(button,a).cr-video__frame:hover .cr-video__play,
+.cr-video--pos-tr :is(button,a).cr-video__frame:hover .cr-video__play,
+.cr-video--pos-bl :is(button,a).cr-video__frame:hover .cr-video__play,
+.cr-video--pos-br :is(button,a).cr-video__frame:hover .cr-video__play{
+  transform:rotate(var(--cr-play-rot-h,var(--cr-play-rot,0deg))) scale(var(--cr-play-scale-h,1.08))}
+:is(button,a).cr-video__frame:hover .cr-video__play{
   background:var(--cr-play-bg-h,var(--cr-play-bg,rgba(255,255,255,.92)));
   color:var(--cr-play-color-h,var(--cr-play-color,#141414));
   border-color:var(--cr-play-bc-h,var(--cr-play-bc,transparent))}
 .cr-video--play-reveal .cr-video__play{opacity:0}
-.cr-video--play-reveal button.cr-video__frame:hover .cr-video__play,
-.cr-video--play-reveal button.cr-video__frame:focus-visible .cr-video__play{opacity:1}
+.cr-video--play-reveal :is(button,a).cr-video__frame:hover .cr-video__play,
+.cr-video--play-reveal :is(button,a).cr-video__frame:focus-visible .cr-video__play{opacity:1}
 
 .cr-video__badge{position:absolute;z-index:4;
   font-size:var(--cr-badge-size,12px);font-weight:600;line-height:1;
@@ -448,38 +707,118 @@ button.cr-video__frame:hover .cr-video__play{
 .cr-video__notice{padding:14px 16px;border:1px dashed #b6b6b6;border-radius:4px;
   color:#767676;font-size:13px;background:#fafafa}
 
+/* -------------------------------------------------------------------------
+   A teaching in several parts. One player, one list of parts beside it.
+   The direction is a normal Elementor control, so the list sits to the right
+   on a desktop and underneath on a phone without any breakpoint written here.
+   ------------------------------------------------------------------------- */
+.cr-playlist{display:flex;flex-direction:row;gap:18px;align-items:flex-start;width:100%}
+.cr-playlist__player{flex:1 1 auto;min-width:0;width:100%}
+.cr-playlist__list{flex:0 0 auto;box-sizing:border-box;width:320px;
+  display:flex;flex-direction:column;min-height:0;
+  margin:0;padding:0;list-style:none}
+
+/* The heading sits above the scrolling area, so it stays put while the parts
+   scroll under it. */
+.cr-playlist__heading{flex:0 0 auto;margin:0 0 10px;
+  font-size:17px;line-height:1.35;font-weight:600;color:inherit}
+
+/* Only this part scrolls. With no height set it runs its full length, so an
+   unset control simply does nothing. */
+.cr-playlist__items{display:flex;flex-direction:column;gap:8px;
+  min-height:0;max-height:none;overflow-y:auto}
+.cr-playlist__item{position:relative;display:flex;align-items:center;gap:12px;
+  width:100%;box-sizing:border-box;margin:0;padding:10px;
+  text-align:left;cursor:pointer;font:inherit;color:inherit;
+  appearance:none;-webkit-appearance:none;
+  background:transparent;border:0;border-radius:4px;
+  transition:background-color .25s ease,color .25s ease,border-color .25s ease,
+    box-shadow .25s ease,opacity .25s ease,transform .25s ease}
+.cr-playlist__item:focus-visible{outline:3px solid var(--cr-accent,#c8813a);
+  outline-offset:2px}
+.cr-playlist__num{flex:0 0 auto;font-variant-numeric:tabular-nums;line-height:1.2}
+.cr-playlist__thumb{flex:0 0 auto;position:relative;display:block;overflow:hidden;
+  width:92px;aspect-ratio:16 / 9;border-radius:3px;background:#141414}
+.cr-playlist__thumb img{width:100%;height:100%;display:block;object-fit:cover}
+.cr-playlist__thumb:empty{background:#141414}
+.cr-playlist__body{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:2px}
+.cr-playlist__title{display:block;overflow-wrap:anywhere}
+.cr-playlist__len{display:block;font-size:.85em;opacity:.75;
+  font-variant-numeric:tabular-nums}
+.cr-playlist__mark{flex:0 0 auto;display:none;line-height:1}
+.cr-playlist__item.is-active .cr-playlist__mark{display:inline-flex}
+.cr-playlist__mark svg{width:1em;height:1em;display:block;fill:currentColor}
+.cr-playlist__mark i{font-size:1em;line-height:1;font-style:normal}
+.cr-playlist__mark img{width:1em;height:1em;display:block}
+
+/* The parts count on a listing card, positioned like the duration badge. */
+.cr-video__parts{position:absolute;z-index:4;
+  padding:3px 9px;border-radius:3px;
+  background:rgba(12,12,14,.82);color:#fff;
+  font-size:12px;line-height:1.5;letter-spacing:.02em}
+.cr-video--parts-tl .cr-video__parts{left:var(--cr-parts-off,10px);top:var(--cr-parts-off,10px)}
+.cr-video--parts-tr .cr-video__parts{right:var(--cr-parts-off,10px);top:var(--cr-parts-off,10px)}
+.cr-video--parts-bl .cr-video__parts{left:var(--cr-parts-off,10px);bottom:var(--cr-parts-off,10px)}
+.cr-video--parts-br .cr-video__parts{right:var(--cr-parts-off,10px);bottom:var(--cr-parts-off,10px)}
+
+/* Courtesy line, for the films that belong to someone else. */
+.cr-video__credit{margin:10px 0 0;font-size:13px;line-height:1.6;color:#5b5b5b}
+.cr-video__credit a{color:inherit;text-decoration:underline;
+  transition:color .25s ease,text-decoration-color .25s ease}
+
 .cr-lightbox{position:fixed;inset:0;z-index:99999;display:none;
-  align-items:center;justify-content:center;padding:var(--cr-lb-pad,24px)}
+  align-items:center;justify-content:center;padding:24px}
 .cr-lightbox.is-open{display:flex}
 .cr-lightbox__backdrop{position:absolute;inset:0;cursor:pointer;
-  background:var(--cr-lb-backdrop,rgba(6,6,8,.9));
+  background:rgba(6,6,8,.9);
   -webkit-backdrop-filter:blur(var(--cr-lb-blur,0px));
   backdrop-filter:blur(var(--cr-lb-blur,0px))}
-.cr-lightbox__inner{position:relative;width:100%;max-width:var(--cr-lb-max,1140px)}
-.cr-lightbox__frame{position:relative;width:100%;padding-top:var(--cr-lb-ratio,56.25%);
-  background:#000;border-radius:var(--cr-lb-radius,6px);overflow:hidden;
-  box-shadow:var(--cr-lb-shadow,0 30px 80px rgba(0,0,0,.55))}
+.cr-lightbox__inner{position:relative;width:100%;max-width:1140px}
+.cr-lightbox__frame{position:relative;width:100%;padding-top:56.25%;
+  background:#000;border-radius:6px;overflow:hidden;
+  box-shadow:0 30px 80px rgba(0,0,0,.55)}
 .cr-lightbox__frame iframe,.cr-lightbox__frame video{position:absolute;top:0;left:0;
   width:100%;height:100%;border:0;background:#000}
-.cr-lightbox__close{position:absolute;z-index:2;
-  width:var(--cr-lb-close-size,38px);height:var(--cr-lb-close-size,38px);
-  top:calc(-8px - var(--cr-lb-close-size,38px));right:0;
-  border:var(--cr-lb-close-bw,0px) solid var(--cr-lb-close-bc,transparent);
-  border-radius:var(--cr-lb-close-radius,50%);
-  background:var(--cr-lb-close-bg,rgba(255,255,255,.14));
-  color:var(--cr-lb-close-fg,#fff);
-  font-size:calc(var(--cr-lb-close-size,38px) * .55);
-  line-height:1;cursor:pointer;display:grid;place-items:center;
-  transition:background .25s ease,color .25s ease,transform .25s ease}
-.cr-lightbox--close-inside .cr-lightbox__close{top:12px;right:12px}
+
+/* Close button. Everything here can be overridden by the widget, which writes
+   rules scoped to .cr-lightbox[data-cr-owner="<element id>"]. */
+.cr-lightbox__close{position:absolute;z-index:3;
+  box-sizing:border-box;
+  display:inline-flex;align-items:center;justify-content:center;
+  min-width:var(--cr-cl-size,38px);min-height:var(--cr-cl-size,38px);
+  width:auto;height:auto;padding:0;margin:0;
+  border:0;border-radius:50%;
+  background:rgba(255,255,255,.14);
+  color:#fff;
+  font-size:var(--cr-cl-icon,calc(var(--cr-cl-size,38px) * .5));
+  line-height:1;cursor:pointer;
+  transition:background var(--cr-cl-dur,.25s) ease,
+    background-color var(--cr-cl-dur,.25s) ease,
+    color var(--cr-cl-dur,.25s) ease,
+    border-color var(--cr-cl-dur,.25s) ease,
+    border-width var(--cr-cl-dur,.25s) ease,
+    box-shadow var(--cr-cl-dur,.25s) ease,
+    filter var(--cr-cl-dur,.25s) ease,
+    opacity var(--cr-cl-dur,.25s) ease,
+    transform var(--cr-cl-dur,.25s) ease}
+.cr-lightbox__close svg{width:1em;height:1em;fill:currentColor;display:block}
+.cr-lightbox__close i{font-size:1em;line-height:1;font-style:normal;
+  width:auto;height:auto;color:currentColor}
+.cr-lightbox__close img{width:1em;height:1em;display:block}
 .cr-lightbox__close:hover{
-  background:var(--cr-lb-close-bg-h,rgba(255,255,255,.26));
-  color:var(--cr-lb-close-fg-h,var(--cr-lb-close-fg,#fff));
-  transform:scale(1.06)}
+  transform:rotate(var(--cr-cl-rot,0deg)) scale(var(--cr-cl-scale,1.06))}
 .cr-lightbox__close:focus-visible{outline:3px solid #fff;outline-offset:2px}
-.cr-lightbox__caption{margin:14px 0 0;text-align:center;
-  color:var(--cr-lb-cap-color,#e9e9ea);
-  font-size:var(--cr-lb-cap-size,15px)}
+
+/* Close button positions. The x and y offsets are set by the widget. */
+.cr-lightbox--cl-in-tr .cr-lightbox__close{right:var(--cr-cl-x,12px);top:var(--cr-cl-y,12px)}
+.cr-lightbox--cl-in-tl .cr-lightbox__close{left:var(--cr-cl-x,12px);top:var(--cr-cl-y,12px)}
+.cr-lightbox--cl-out-tr .cr-lightbox__close{right:var(--cr-cl-x,0px);bottom:calc(100% + var(--cr-cl-y,10px))}
+.cr-lightbox--cl-out-tl .cr-lightbox__close{left:var(--cr-cl-x,0px);bottom:calc(100% + var(--cr-cl-y,10px))}
+.cr-lightbox--cl-scr-tr .cr-lightbox__close{position:fixed;right:var(--cr-cl-x,20px);top:var(--cr-cl-y,20px)}
+.cr-lightbox--cl-scr-tl .cr-lightbox__close{position:fixed;left:var(--cr-cl-x,20px);top:var(--cr-cl-y,20px)}
+
+.cr-lightbox__caption{margin:14px 0 0;text-align:center;color:#e9e9ea;font-size:15px}
+.cr-video__lbicon{display:none !important}
 @media (max-width:600px){
   .cr-lightbox{padding:14px}
 }
@@ -488,6 +827,48 @@ button.cr-video__frame:hover .cr-video__play{
 }';
 
 		$js = '
+/* Players are built with DOM calls, never by writing HTML into innerHTML.
+   Optimisers that lazy-load iframes rewrite anything shaped like an iframe
+   tag in the page source, including inside a JavaScript string, which turns
+   this whole file into a syntax error. Nothing here looks like a tag. */
+var crvMake = {
+
+  params: function(url, params){
+    var out=String(url||""), k;
+    for(k in params){
+      if(!Object.prototype.hasOwnProperty.call(params,k)) continue;
+      out += (out.indexOf("?")===-1?"?":"&")+k+"="+params[k];
+    }
+    return out;
+  },
+
+  embed: function(src, title){
+    var f=document.createElement("iframe");
+    f.setAttribute("src", src);
+    f.setAttribute("title", title||"");
+    f.setAttribute("referrerpolicy","strict-origin-when-cross-origin");
+    f.setAttribute("allow","accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share");
+    f.setAttribute("allowfullscreen","");
+    return f;
+  },
+
+  file: function(src, autoplay, poster){
+    var v=document.createElement("video");
+    v.setAttribute("src", src);
+    v.setAttribute("playsinline","");
+    v.controls=true;
+    if(poster) v.setAttribute("poster", poster);
+    if(autoplay) v.autoplay=true;
+    return v;
+  },
+
+  put: function(frame, el){
+    while(frame.firstChild){ frame.removeChild(frame.firstChild); }
+    frame.appendChild(el);
+    return el;
+  }
+};
+
 (function(){
   var box=null, lastFocus=null;
 
@@ -514,22 +895,29 @@ button.cr-video__frame:hover .cr-video__play{
     return box;
   }
 
-  function applyVars(t){
+  /* The lightbox lives at the end of the page, outside the widget, so Elementor
+     cannot reach it with the usual wrapper selector. Instead the widget writes
+     rules scoped to .cr-lightbox[data-cr-owner="<element id>"] and we stamp that
+     id on the lightbox each time it opens. */
+  function applyOwner(t){
     box.removeAttribute("style");
-    var raw=t.getAttribute("data-cr-lb");
-    if(raw){
-      try{
-        var vars=JSON.parse(raw);
-        Object.keys(vars).forEach(function(k){ box.style.setProperty(k,vars[k]); });
-      }catch(err){}
-    }
-    box.classList.toggle("cr-lightbox--close-inside", t.getAttribute("data-cr-lb-close")==="inside");
+    box.className="cr-lightbox";
+    var pos=t.getAttribute("data-cr-lb-close")||"in-tr";
+    box.classList.add("cr-lightbox--cl-"+pos);
+    box.setAttribute("data-cr-owner", t.getAttribute("data-cr-owner")||"");
     box.dataset.crNobackdrop = t.getAttribute("data-cr-lb-backdropclose")==="no" ? "1" : "0";
+
+    var btn=box.querySelector(".cr-lightbox__close");
+    var wrap=t.closest ? t.closest(".cr-video") : null;
+    var src=wrap ? wrap.querySelector(".cr-video__lbicon") : null;
+    btn.innerHTML = (src && src.innerHTML.replace(/\s/g,"")) ? src.innerHTML : "&#10005;";
+    var lbl=t.getAttribute("data-cr-lb-closelabel");
+    btn.setAttribute("aria-label", lbl || "Close video");
   }
 
   function open(t){
     build();
-    applyVars(t);
+    applyOwner(t);
     lastFocus=document.activeElement;
 
     var src=t.getAttribute("data-cr-embed");
@@ -539,12 +927,9 @@ button.cr-video__frame:hover .cr-video__play{
     var frame=box.querySelector(".cr-lightbox__frame");
 
     if(file){
-      frame.innerHTML=\'<video src="\'+file+\'" controls playsinline \'+(auto?"autoplay":"")+\'></video>\';
+      crvMake.put(frame, crvMake.file(file, auto, ""));
     }else{
-      var sep = src.indexOf("?")===-1 ? "?" : "&";
-      frame.innerHTML=\'<iframe src="\'+src+(auto?sep+"autoplay=1":"")+\'" title="\'+title
-        +\'" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"\'
-        +\' referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>\';
+      crvMake.put(frame, crvMake.embed(crvMake.params(src, auto?{autoplay:1}:{}), title));
     }
 
     var cap=box.querySelector(".cr-lightbox__caption");
@@ -583,6 +968,202 @@ button.cr-video__frame:hover .cr-video__play{
     e.preventDefault();
     open(t);
   });
+})();
+
+/* A teaching in several parts. The list swaps the player in place, so nothing
+   reloads. Part items deliberately use data-cr-part-embed rather than
+   data-cr-embed, so the lightbox handler above never sees them. */
+(function(){
+
+  function qs(el,sel){ return el ? el.querySelector(sel) : null; }
+  function items(pl){ return pl ? pl.querySelectorAll(".cr-playlist__item") : []; }
+
+  /* YouTube and Vimeo both answer plain postMessage, so finishing a part can
+     start the next one without loading either of their API scripts. */
+  function armPlayer(frame,pl){
+    var f=qs(frame,"iframe");
+    if(!f) return;
+    var send=function(){
+      try{
+        f.contentWindow.postMessage(JSON.stringify({event:"listening",id:1,channel:"widget"}),"*");
+        f.contentWindow.postMessage(JSON.stringify({method:"addEventListener",value:"ended"}),"*");
+        f.contentWindow.postMessage(JSON.stringify({method:"addEventListener",value:"finish"}),"*");
+      }catch(err){}
+    };
+    f.addEventListener("load",send);
+    setTimeout(send,800);
+    setTimeout(send,2500);
+  }
+
+  function indexOfActive(pl){
+    var list=items(pl),i;
+    for(i=0;i<list.length;i++){ if(list[i].classList.contains("is-active")) return i; }
+    return -1;
+  }
+
+  function setActive(pl,item,autoplay,updateUrl){
+
+    if(!pl||!item) return;
+
+    var list=items(pl), idx=-1, i, on;
+    for(i=0;i<list.length;i++){
+      on=(list[i]===item);
+      if(on) idx=i;
+      list[i].classList.toggle("is-active",on);
+      if(on){ list[i].setAttribute("aria-current","true"); }
+      else{ list[i].removeAttribute("aria-current"); }
+    }
+
+    var frame=qs(pl,".cr-playlist__frame");
+    if(!frame) return;
+
+    var embed=item.getAttribute("data-cr-part-embed")||"";
+    var file=item.getAttribute("data-cr-part-file")||"";
+    var title=item.getAttribute("data-cr-part-title")||"";
+    var poster=item.getAttribute("data-cr-part-poster")||"";
+    var next=(pl.getAttribute("data-cr-autonext")==="yes");
+
+    if(file){
+      var v=crvMake.put(frame, crvMake.file(file, autoplay, poster));
+      if(next){ v.addEventListener("ended",function(){ advance(pl); }); }
+    }else{
+      var p={};
+      if(autoplay) p.autoplay=1;
+      if(next) p.enablejsapi=1;
+      crvMake.put(frame, crvMake.embed(crvMake.params(embed,p), title));
+      if(next) armPlayer(frame,pl);
+    }
+
+    if(updateUrl && pl.getAttribute("data-cr-deeplink")==="yes"
+      && window.history && history.replaceState){
+      try{
+        var u=new URL(window.location.href);
+        u.searchParams.set("part",String(idx+1));
+        history.replaceState({},"",u.toString());
+      }catch(err){}
+    }
+  }
+
+  function advance(pl){
+    var list=items(pl), i=indexOfActive(pl);
+    if(i<0||i+1>=list.length) return;
+    setActive(pl,list[i+1],true,true);
+    if(list[i+1].scrollIntoView){
+      list[i+1].scrollIntoView({block:"nearest",inline:"nearest"});
+    }
+  }
+
+  document.addEventListener("click",function(e){
+    var item=e.target.closest ? e.target.closest(".cr-playlist__item") : null;
+    if(!item) return;
+    e.preventDefault();
+    setActive(item.closest(".cr-playlist"),item,true,true);
+  });
+
+  window.addEventListener("message",function(e){
+    var d=e.data;
+    if(typeof d==="string"){ try{ d=JSON.parse(d); }catch(err){ return; } }
+    if(!d||typeof d!=="object") return;
+
+    var done=false;
+    if(d.event==="onStateChange" && Number(d.info)===0) done=true;
+    if(d.event==="infoDelivery" && d.info && Number(d.info.playerState)===0) done=true;
+    if(d.event==="ended"||d.event==="finish") done=true;
+    if(!done) return;
+
+    var frames=document.querySelectorAll(".cr-playlist__frame iframe"),i;
+    for(i=0;i<frames.length;i++){
+      if(frames[i].contentWindow===e.source){
+        advance(frames[i].closest(".cr-playlist"));
+        return;
+      }
+    }
+  });
+
+  function initDeepLink(){
+    var m=/[?&]part=(\d+)/.exec(window.location.search||"");
+    if(!m) return;
+    var n=parseInt(m[1],10);
+    var pls=document.querySelectorAll(".cr-playlist"),i,list;
+    for(i=0;i<pls.length;i++){
+      if(pls[i].getAttribute("data-cr-deeplink")!=="yes") continue;
+      list=items(pls[i]);
+      if(n>=1&&n<=list.length&&!list[n-1].classList.contains("is-active")){
+        setActive(pls[i],list[n-1],false,false);
+      }
+    }
+  }
+
+  function armExisting(){
+    var pls=document.querySelectorAll(".cr-playlist"),i,frame,v;
+    for(i=0;i<pls.length;i++){
+      if(pls[i].getAttribute("data-cr-autonext")!=="yes") continue;
+      frame=qs(pls[i],".cr-playlist__frame");
+      if(!frame) continue;
+      v=qs(frame,"video");
+      if(v){ (function(p){ v.addEventListener("ended",function(){ advance(p); }); })(pls[i]); }
+      else{ armPlayer(frame,pls[i]); }
+    }
+  }
+
+  /* Vimeo posters for the parts that are not on screen are never fetched while
+     the page is being built, or one long teaching would spend the whole lookup
+     budget. They are asked for here instead, once, after the page is up. */
+  function warmOne(pl){
+
+    var url=pl.getAttribute("data-cr-ajax")||"";
+    if(!url) return;
+
+    var nonce=pl.getAttribute("data-cr-nonce")||"";
+    var nodes=pl.querySelectorAll(".cr-playlist__item[data-cr-vimeo]");
+    var want=[],i,holder;
+
+    for(i=0;i<nodes.length;i++){
+      holder=qs(nodes[i],".cr-playlist__thumb");
+      if(!holder||holder.firstChild) continue;
+      want.push(nodes[i].getAttribute("data-cr-vimeo"));
+    }
+
+    if(!want.length||!window.fetch) return;
+
+    fetch(url,{
+      method:"POST",
+      credentials:"same-origin",
+      headers:{"Content-Type":"application/x-www-form-urlencoded"},
+      body:"action=cr_tv_thumbs&nonce="+encodeURIComponent(nonce)
+        +"&ids="+encodeURIComponent(want.slice(0,12).join(","))
+    })
+    .then(function(r){ return r.json(); })
+    .then(function(j){
+      if(!j||!j.success||!j.data) return;
+      var n2=pl.querySelectorAll(".cr-playlist__item[data-cr-vimeo]"),k,h,img,x;
+      for(x=0;x<n2.length;x++){
+        k=n2[x].getAttribute("data-cr-vimeo");
+        h=qs(n2[x],".cr-playlist__thumb");
+        if(!h||h.firstChild||!j.data[k]) continue;
+        img=document.createElement("img");
+        img.src=j.data[k]; img.alt=""; img.loading="lazy"; img.decoding="async";
+        h.appendChild(img);
+        if(!n2[x].getAttribute("data-cr-part-poster")){
+          n2[x].setAttribute("data-cr-part-poster",j.data[k]);
+        }
+      }
+    })
+    .catch(function(){});
+  }
+
+  function warmThumbs(){
+    var pls=document.querySelectorAll(".cr-playlist[data-cr-ajax]"),i;
+    for(i=0;i<pls.length;i++){ warmOne(pls[i]); }
+  }
+
+  function boot(){ initDeepLink(); armExisting(); warmThumbs(); }
+
+  if(document.readyState==="loading"){
+    document.addEventListener("DOMContentLoaded",boot);
+  }else{
+    boot();
+  }
 })();';
 
 		return array(
@@ -607,6 +1188,62 @@ add_action(
 	},
 	20
 );
+
+/* ========================================================================== *
+ * 2b. VIMEO POSTERS FOR PARTS THAT WERE NOT ON SCREEN
+ *
+ * Building a page never waits for the posters of parts nobody is looking at
+ * yet. The list asks for them here instead, once the page is already up, so a
+ * seven-part teaching cannot slow down the archive it sits in.
+ * ========================================================================== */
+
+if ( ! function_exists( 'cr_video_ajax_thumbs' ) ) {
+	function cr_video_ajax_thumbs() {
+
+		check_ajax_referer( 'cr_tv_thumbs', 'nonce' );
+
+		$raw = isset( $_POST['ids'] ) ? sanitize_text_field( wp_unslash( $_POST['ids'] ) ) : '';
+		$ids = array_slice( array_filter( array_map( 'trim', explode( ',', $raw ) ) ), 0, 12 );
+
+		if ( empty( $ids ) ) {
+			wp_send_json_success( array() );
+		}
+
+		// Nothing is waiting on a page render here, so this request may make
+		// more lookups than a page build is allowed to.
+		add_filter(
+			'cr_video_vimeo_lookup_budget',
+			function () {
+				return 12;
+			},
+			99
+		);
+
+		$out = array();
+
+		foreach ( $ids as $pair ) {
+
+			$bits = explode( ':', $pair );
+			$id   = preg_replace( '/[^0-9]/', '', $bits[0] );
+			$hash = isset( $bits[1] ) ? preg_replace( '/[^a-zA-Z0-9]/', '', $bits[1] ) : '';
+
+			if ( '' === $id ) {
+				continue;
+			}
+
+			$meta = cr_video_vimeo_meta( $id, $hash );
+
+			if ( ! empty( $meta['thumb'] ) ) {
+				$out[ $pair ] = $meta['thumb'];
+			}
+		}
+
+		wp_send_json_success( $out );
+	}
+}
+
+add_action( 'wp_ajax_cr_tv_thumbs', 'cr_video_ajax_thumbs' );
+add_action( 'wp_ajax_nopriv_cr_tv_thumbs', 'cr_video_ajax_thumbs' );
 
 /* ========================================================================== *
  * 3. THE WIDGET
@@ -667,7 +1304,46 @@ add_action(
 					return ( isset( $s[ $key ] ) && '' !== $s[ $key ] ) ? $s[ $key ] : $fallback;
 				}
 
+				/**
+				 * Read a switch.
+				 *
+				 * Elementor stores an empty string when a switch is turned OFF, which
+				 * is indistinguishable from "not set" to sget() and so came back as the
+				 * fallback. A switch that defaulted to on could therefore never be
+				 * turned off. Only a control that has never been saved at all is
+				 * missing from the settings, so that is what the default answers.
+				 *
+				 * @param array  $s       Settings.
+				 * @param string $key     Control id.
+				 * @param bool   $default Value for a widget saved before this control existed.
+				 * @return bool
+				 */
+				private function son( $s, $key, $default = false ) {
+
+					if ( ! array_key_exists( $key, $s ) ) {
+						return $default;
+					}
+
+					return 'yes' === $s[ $key ];
+				}
+
 				/** Slider setting to a CSS length, or '' when unset. */
+				/**
+				 * Selector for a part of the lightbox.
+				 *
+				 * The lightbox is appended to the end of the page, so {{WRAPPER}}
+				 * never reaches it. Elementor replaces {{ID}} with this element's
+				 * id, and the script stamps the same id on the lightbox when it
+				 * opens, which lets every ordinary Elementor style control work.
+				 *
+				 * @param string $child Optional descendant selector.
+				 * @return string
+				 */
+				private function lb( $child = '' ) {
+					$root = '.cr-lightbox[data-cr-owner="{{ID}}"]';
+					return $child ? $root . ' ' . $child : $root;
+				}
+
 				private function len( $setting, $fallback = '' ) {
 					if ( ! is_array( $setting ) || ! isset( $setting['size'] ) || '' === $setting['size'] ) {
 						return $fallback;
@@ -683,7 +1359,12 @@ add_action(
 					$this->controls_frame();
 					$this->controls_play();
 					$this->controls_badge();
+					$this->controls_playlist();
+					$this->controls_playlist_header();
+					$this->controls_playlist_item();
+					$this->controls_parts_count();
 					$this->controls_lightbox();
+					$this->controls_credit();
 					$this->controls_link();
 				}
 
@@ -728,6 +1409,217 @@ add_action(
 							'label_block' => true,
 							'dynamic'     => array( 'active' => true ),
 							'condition'   => array( 'url_mode' => 'manual' ),
+						)
+					);
+
+					$this->add_control(
+						'parts_heading',
+						array(
+							'label'     => __( 'Teachings in several parts', 'cr-teaching-video' ),
+							'type'      => \Elementor\Controls_Manager::HEADING,
+							'separator' => 'before',
+						)
+					);
+
+					$this->add_control(
+						'parts_enable',
+						array(
+							'label'        => __( 'Look for parts', 'cr-teaching-video' ),
+							'type'         => \Elementor\Controls_Manager::SWITCHER,
+							'default'      => 'yes',
+							'description'  => __( 'When the post has a parts field with rows in it, those are used instead of the single video fields above. A post with one row is treated as an ordinary single video.', 'cr-teaching-video' ),
+							'label_on'     => __( 'Yes', 'cr-teaching-video' ),
+							'label_off'    => __( 'No', 'cr-teaching-video' ),
+							'return_value' => 'yes',
+						)
+					);
+
+					$this->add_control(
+						'parts_field',
+						array(
+							'label'       => __( 'Parts field name', 'cr-teaching-video' ),
+							'type'        => \Elementor\Controls_Manager::TEXT,
+							'default'     => 'parts',
+							'label_block' => true,
+							'condition'   => array( 'parts_enable' => 'yes' ),
+						)
+					);
+
+					$this->add_control(
+						'multi_behavior',
+						array(
+							'label'       => __( 'When a teaching has several parts', 'cr-teaching-video' ),
+							'type'        => \Elementor\Controls_Manager::SELECT,
+							'default'     => 'playlist',
+							'options'     => array(
+								'playlist' => __( 'Show the playlist here', 'cr-teaching-video' ),
+								'link'     => __( 'Link to the teaching page', 'cr-teaching-video' ),
+								'first'    => __( 'Play the first part only', 'cr-teaching-video' ),
+							),
+							'description' => __( 'Use "Show the playlist here" on the single template and "Link to the teaching page" on a listing grid.', 'cr-teaching-video' ),
+							'condition'   => array( 'parts_enable' => 'yes' ),
+						)
+					);
+
+					$this->add_control(
+						'multi_newtab',
+						array(
+							'label'        => __( 'Open that link in a new tab', 'cr-teaching-video' ),
+							'type'         => \Elementor\Controls_Manager::SWITCHER,
+							'default'      => '',
+							'return_value' => 'yes',
+							'condition'    => array(
+								'parts_enable'   => 'yes',
+								'multi_behavior' => 'link',
+							),
+						)
+					);
+
+					$this->add_control(
+						'parts_autonext',
+						array(
+							'label'        => __( 'Start the next part automatically', 'cr-teaching-video' ),
+							'type'         => \Elementor\Controls_Manager::SWITCHER,
+							'default'      => '',
+							'return_value' => 'yes',
+							'condition'    => array(
+								'parts_enable'   => 'yes',
+								'multi_behavior' => 'playlist',
+							),
+						)
+					);
+
+					$this->add_control(
+						'parts_deeplink',
+						array(
+							'label'        => __( 'Give each part its own web address', 'cr-teaching-video' ),
+							'type'         => \Elementor\Controls_Manager::SWITCHER,
+							'default'      => 'yes',
+							'return_value' => 'yes',
+							'description'  => __( 'Adds ?part=3 to the address so one session can be shared.', 'cr-teaching-video' ),
+							'condition'    => array(
+								'parts_enable'   => 'yes',
+								'multi_behavior' => 'playlist',
+							),
+						)
+					);
+
+					$this->add_control(
+						'pl_header_show',
+						array(
+							'label'        => __( 'Heading above the parts', 'cr-teaching-video' ),
+							'type'         => \Elementor\Controls_Manager::SWITCHER,
+							'default'      => 'yes',
+							'return_value' => 'yes',
+							'condition'    => array(
+								'parts_enable'   => 'yes',
+								'multi_behavior' => 'playlist',
+							),
+						)
+					);
+
+					$this->add_control(
+						'pl_header_source',
+						array(
+							'label'     => __( 'What it says', 'cr-teaching-video' ),
+							'type'      => \Elementor\Controls_Manager::SELECT,
+							'default'   => 'title',
+							'options'   => array(
+								'title'  => __( 'The title of this teaching', 'cr-teaching-video' ),
+								'custom' => __( 'Wording I type below', 'cr-teaching-video' ),
+							),
+							'condition' => array(
+								'parts_enable'    => 'yes',
+								'multi_behavior'  => 'playlist',
+								'pl_header_show'  => 'yes',
+							),
+						)
+					);
+
+					$this->add_control(
+						'pl_header_text',
+						array(
+							'label'       => __( 'Wording', 'cr-teaching-video' ),
+							'type'        => \Elementor\Controls_Manager::TEXT,
+							'default'     => 'In this teaching',
+							'label_block' => true,
+							'dynamic'     => array( 'active' => true ),
+							'condition'   => array(
+								'parts_enable'     => 'yes',
+								'multi_behavior'   => 'playlist',
+								'pl_header_show'   => 'yes',
+								'pl_header_source' => 'custom',
+							),
+						)
+					);
+
+					$this->add_control(
+						'pl_header_tag',
+						array(
+							'label'       => __( 'Heading level', 'cr-teaching-video' ),
+							'type'        => \Elementor\Controls_Manager::SELECT,
+							'default'     => 'h3',
+							'options'     => array(
+								'h2'   => 'H2',
+								'h3'   => 'H3',
+								'h4'   => 'H4',
+								'h5'   => 'H5',
+								'h6'   => 'H6',
+								'p'    => __( 'Paragraph', 'cr-teaching-video' ),
+								'div'  => __( 'Plain text', 'cr-teaching-video' ),
+								'span' => __( 'Plain text, inline', 'cr-teaching-video' ),
+							),
+							'description' => __( 'The page already has a main heading, so H3 usually sits correctly under it.', 'cr-teaching-video' ),
+							'condition'   => array(
+								'parts_enable'    => 'yes',
+								'multi_behavior'  => 'playlist',
+								'pl_header_show'  => 'yes',
+							),
+						)
+					);
+
+					$this->add_control(
+						'parts_thumbs',
+						array(
+							'label'        => __( 'Show a picture on each part', 'cr-teaching-video' ),
+							'type'         => \Elementor\Controls_Manager::SWITCHER,
+							'default'      => '',
+							'return_value' => 'yes',
+							'description'  => __( 'Vimeo pictures are collected after the page has loaded, so they appear a moment later and never hold the page up.', 'cr-teaching-video' ),
+							'condition'    => array(
+								'parts_enable'   => 'yes',
+								'multi_behavior' => 'playlist',
+							),
+						)
+					);
+
+					$this->add_control(
+						'parts_count_show',
+						array(
+							'label'        => __( 'Show a parts count on the thumbnail', 'cr-teaching-video' ),
+							'type'         => \Elementor\Controls_Manager::SWITCHER,
+							'default'      => 'yes',
+							'return_value' => 'yes',
+							'condition'    => array(
+								'parts_enable'   => 'yes',
+								'multi_behavior' => array( 'link', 'first' ),
+							),
+						)
+					);
+
+					$this->add_control(
+						'parts_count_text',
+						array(
+							'label'       => __( 'Wording', 'cr-teaching-video' ),
+							'type'        => \Elementor\Controls_Manager::TEXT,
+							'default'     => '%d parts',
+							'description' => __( 'Write %d where the number should go.', 'cr-teaching-video' ),
+							'label_block' => true,
+							'condition'   => array(
+								'parts_enable'     => 'yes',
+								'parts_count_show' => 'yes',
+								'multi_behavior'   => array( 'link', 'first' ),
+							),
 						)
 					);
 
@@ -869,6 +1761,71 @@ add_action(
 						)
 					);
 
+					$this->add_control(
+						'credit_heading',
+						array(
+							'label'     => __( 'Courtesy line', 'cr-teaching-video' ),
+							'type'      => \Elementor\Controls_Manager::HEADING,
+							'separator' => 'before',
+						)
+					);
+
+					$this->add_control(
+						'credit_show',
+						array(
+							'label'        => __( 'Credit whoever filmed it', 'cr-teaching-video' ),
+							'type'         => \Elementor\Controls_Manager::SWITCHER,
+							'default'      => '',
+							'return_value' => 'yes',
+							'description'  => __( 'Shown only when the post has something in the name field below.', 'cr-teaching-video' ),
+						)
+					);
+
+					$this->add_control(
+						'credit_prefix',
+						array(
+							'label'       => __( 'Wording before the name', 'cr-teaching-video' ),
+							'type'        => \Elementor\Controls_Manager::TEXT,
+							'default'     => 'Courtesy of',
+							'label_block' => true,
+							'condition'   => array( 'credit_show' => 'yes' ),
+						)
+					);
+
+					$this->add_control(
+						'credit_name_field',
+						array(
+							'label'       => __( 'Name field', 'cr-teaching-video' ),
+							'type'        => \Elementor\Controls_Manager::TEXT,
+							'default'     => 'source-name',
+							'label_block' => true,
+							'condition'   => array( 'credit_show' => 'yes' ),
+						)
+					);
+
+					$this->add_control(
+						'credit_url_field',
+						array(
+							'label'       => __( 'Address field', 'cr-teaching-video' ),
+							'type'        => \Elementor\Controls_Manager::TEXT,
+							'default'     => 'source-url',
+							'description' => __( 'Optional. When it has a value the name becomes a link.', 'cr-teaching-video' ),
+							'label_block' => true,
+							'condition'   => array( 'credit_show' => 'yes' ),
+						)
+					);
+
+					$this->add_control(
+						'credit_newtab',
+						array(
+							'label'        => __( 'Open the credit link in a new tab', 'cr-teaching-video' ),
+							'type'         => \Elementor\Controls_Manager::SWITCHER,
+							'default'      => 'yes',
+							'return_value' => 'yes',
+							'condition'    => array( 'credit_show' => 'yes' ),
+						)
+					);
+
 					$this->end_controls_section();
 				}
 
@@ -1000,30 +1957,12 @@ add_action(
 						)
 					);
 
-					$this->add_control(
-						'thumb_gray',
+					$this->add_group_control(
+						\Elementor\Group_Control_Css_Filter::get_type(),
 						array(
-							'label'      => __( 'Grayscale', 'cr-teaching-video' ),
-							'type'       => \Elementor\Controls_Manager::SLIDER,
-							'size_units' => array( '%' ),
-							'range'      => array( '%' => array( 'min' => 0, 'max' => 100 ) ),
-							'default'    => array( 'unit' => '%', 'size' => 0 ),
-							'selectors'  => array(
-								'{{WRAPPER}} .cr-video' => '--cr-gray:{{SIZE}}%;',
-							),
-						)
-					);
-
-					$this->add_control(
-						'thumb_bright',
-						array(
-							'label'     => __( 'Brightness', 'cr-teaching-video' ),
-							'type'      => \Elementor\Controls_Manager::SLIDER,
-							'range'     => array( 'px' => array( 'min' => 0.3, 'max' => 1.8, 'step' => 0.02 ) ),
-							'default'   => array( 'size' => 1 ),
-							'selectors' => array(
-								'{{WRAPPER}} .cr-video' => '--cr-bright:{{SIZE}};',
-							),
+							'name'     => 'thumb_filter',
+							'label'    => __( 'Filters', 'cr-teaching-video' ),
+							'selector' => '{{WRAPPER}} .cr-video__media img',
 						)
 					);
 
@@ -1036,6 +1975,20 @@ add_action(
 							'default'   => array( 'size' => 1 ),
 							'selectors' => array(
 								'{{WRAPPER}} .cr-video' => '--cr-zoom:{{SIZE}};',
+							),
+						)
+					);
+
+					$this->add_control(
+						'thumb_rot',
+						array(
+							'label'      => __( 'Rotate', 'cr-teaching-video' ),
+							'type'       => \Elementor\Controls_Manager::SLIDER,
+							'size_units' => array( 'deg' ),
+							'range'      => array( 'deg' => array( 'min' => -180, 'max' => 180 ) ),
+							'default'    => array( 'unit' => 'deg', 'size' => 0 ),
+							'selectors'  => array(
+								'{{WRAPPER}} .cr-video' => '--cr-rot:{{SIZE}}deg;',
 							),
 						)
 					);
@@ -1061,30 +2014,12 @@ add_action(
 						)
 					);
 
-					$this->add_control(
-						'thumb_gray_h',
+					$this->add_group_control(
+						\Elementor\Group_Control_Css_Filter::get_type(),
 						array(
-							'label'      => __( 'Grayscale', 'cr-teaching-video' ),
-							'type'       => \Elementor\Controls_Manager::SLIDER,
-							'size_units' => array( '%' ),
-							'range'      => array( '%' => array( 'min' => 0, 'max' => 100 ) ),
-							'default'    => array( 'unit' => '%', 'size' => 0 ),
-							'selectors'  => array(
-								'{{WRAPPER}} .cr-video' => '--cr-gray-h:{{SIZE}}%;',
-							),
-						)
-					);
-
-					$this->add_control(
-						'thumb_bright_h',
-						array(
-							'label'     => __( 'Brightness', 'cr-teaching-video' ),
-							'type'      => \Elementor\Controls_Manager::SLIDER,
-							'range'     => array( 'px' => array( 'min' => 0.3, 'max' => 1.8, 'step' => 0.02 ) ),
-							'default'   => array( 'size' => 1 ),
-							'selectors' => array(
-								'{{WRAPPER}} .cr-video' => '--cr-bright-h:{{SIZE}};',
-							),
+							'name'     => 'thumb_filter_h',
+							'label'    => __( 'Filters', 'cr-teaching-video' ),
+							'selector' => '{{WRAPPER}} :is(button,a).cr-video__frame:hover .cr-video__media img',
 						)
 					);
 
@@ -1097,6 +2032,20 @@ add_action(
 							'default'   => array( 'size' => 1.06 ),
 							'selectors' => array(
 								'{{WRAPPER}} .cr-video' => '--cr-zoom-h:{{SIZE}};',
+							),
+						)
+					);
+
+					$this->add_control(
+						'thumb_rot_h',
+						array(
+							'label'      => __( 'Rotate', 'cr-teaching-video' ),
+							'type'       => \Elementor\Controls_Manager::SLIDER,
+							'size_units' => array( 'deg' ),
+							'range'      => array( 'deg' => array( 'min' => -180, 'max' => 180 ) ),
+							'default'    => array( 'unit' => 'deg', 'size' => 0 ),
+							'selectors'  => array(
+								'{{WRAPPER}} .cr-video' => '--cr-rot-h:{{SIZE}}deg;',
 							),
 						)
 					);
@@ -1231,20 +2180,15 @@ add_action(
 						)
 					);
 
-					$this->add_control(
-						'play_shadow',
+					$this->add_responsive_control(
+						'play_padding',
 						array(
-							'label'     => __( 'Drop shadow', 'cr-teaching-video' ),
-							'type'      => \Elementor\Controls_Manager::SELECT,
-							'default'   => '0 4px 20px rgba(0,0,0,.35)',
-							'options'   => array(
-								'none'                        => __( 'None', 'cr-teaching-video' ),
-								'0 2px 8px rgba(0,0,0,.25)'   => __( 'Soft', 'cr-teaching-video' ),
-								'0 4px 20px rgba(0,0,0,.35)'  => __( 'Medium', 'cr-teaching-video' ),
-								'0 10px 34px rgba(0,0,0,.55)' => __( 'Strong', 'cr-teaching-video' ),
-							),
-							'selectors' => array(
-								'{{WRAPPER}} .cr-video' => '--cr-play-shadow:{{VALUE}};',
+							'label'       => __( 'Padding', 'cr-teaching-video' ),
+							'type'        => \Elementor\Controls_Manager::DIMENSIONS,
+							'size_units'  => array( 'px', 'em', '%' ),
+							'description' => __( 'Grows the button inwards, so the icon sits further from the edge.', 'cr-teaching-video' ),
+							'selectors'   => array(
+								'{{WRAPPER}} .cr-video__play' => 'padding:{{TOP}}{{UNIT}} {{RIGHT}}{{UNIT}} {{BOTTOM}}{{UNIT}} {{LEFT}}{{UNIT}};',
 							),
 						)
 					);
@@ -1302,6 +2246,38 @@ add_action(
 						)
 					);
 
+					$this->add_control(
+						'play_rot',
+						array(
+							'label'      => __( 'Rotate', 'cr-teaching-video' ),
+							'type'       => \Elementor\Controls_Manager::SLIDER,
+							'size_units' => array( 'deg' ),
+							'range'      => array( 'deg' => array( 'min' => -360, 'max' => 360 ) ),
+							'default'    => array( 'unit' => 'deg', 'size' => 0 ),
+							'selectors'  => array(
+								'{{WRAPPER}} .cr-video' => '--cr-play-rot:{{SIZE}}deg;',
+							),
+						)
+					);
+
+					$this->add_group_control(
+						\Elementor\Group_Control_Box_Shadow::get_type(),
+						array(
+							'name'     => 'play_shadow_g',
+							'label'    => __( 'Drop shadow', 'cr-teaching-video' ),
+							'selector' => '{{WRAPPER}} .cr-video__play',
+						)
+					);
+
+					$this->add_group_control(
+						\Elementor\Group_Control_Css_Filter::get_type(),
+						array(
+							'name'     => 'play_filter',
+							'label'    => __( 'Filters', 'cr-teaching-video' ),
+							'selector' => '{{WRAPPER}} .cr-video__play',
+						)
+					);
+
 					$this->end_controls_tab();
 
 					$this->start_controls_tab(
@@ -1352,6 +2328,38 @@ add_action(
 							'selectors' => array(
 								'{{WRAPPER}} .cr-video' => '--cr-play-scale-h:{{SIZE}};',
 							),
+						)
+					);
+
+					$this->add_control(
+						'play_rot_h',
+						array(
+							'label'      => __( 'Rotate', 'cr-teaching-video' ),
+							'type'       => \Elementor\Controls_Manager::SLIDER,
+							'size_units' => array( 'deg' ),
+							'range'      => array( 'deg' => array( 'min' => -360, 'max' => 360 ) ),
+							'default'    => array( 'unit' => 'deg', 'size' => 0 ),
+							'selectors'  => array(
+								'{{WRAPPER}} .cr-video' => '--cr-play-rot-h:{{SIZE}}deg;',
+							),
+						)
+					);
+
+					$this->add_group_control(
+						\Elementor\Group_Control_Box_Shadow::get_type(),
+						array(
+							'name'     => 'play_shadow_g_h',
+							'label'    => __( 'Drop shadow', 'cr-teaching-video' ),
+							'selector' => '{{WRAPPER}} :is(button,a).cr-video__frame:hover .cr-video__play',
+						)
+					);
+
+					$this->add_group_control(
+						\Elementor\Group_Control_Css_Filter::get_type(),
+						array(
+							'name'     => 'play_filter_h',
+							'label'    => __( 'Filters', 'cr-teaching-video' ),
+							'selector' => '{{WRAPPER}} :is(button,a).cr-video__frame:hover .cr-video__play',
 						)
 					);
 
@@ -1494,6 +2502,31 @@ add_action(
 						)
 					);
 
+					$this->add_group_control(
+						\Elementor\Group_Control_Box_Shadow::get_type(),
+						array(
+							'name'     => 'badge_shadow',
+							'selector' => '{{WRAPPER}} .cr-video__badge',
+						)
+					);
+
+					$this->add_group_control(
+						\Elementor\Group_Control_Text_Shadow::get_type(),
+						array(
+							'name'     => 'badge_text_shadow',
+							'selector' => '{{WRAPPER}} .cr-video__badge',
+						)
+					);
+
+					$this->add_group_control(
+						\Elementor\Group_Control_Css_Filter::get_type(),
+						array(
+							'name'     => 'badge_filter',
+							'label'    => __( 'Filters', 'cr-teaching-video' ),
+							'selector' => '{{WRAPPER}} .cr-video__badge',
+						)
+					);
+
 					$this->end_controls_section();
 				}
 
@@ -1530,7 +2563,46 @@ add_action(
 						)
 					);
 
-					$this->add_control(
+					$this->add_responsive_control(
+						'lb_valign',
+						array(
+							'label'     => __( 'Vertical position', 'cr-teaching-video' ),
+							'type'      => \Elementor\Controls_Manager::CHOOSE,
+							'options'   => array(
+								'flex-start' => array(
+									'title' => __( 'Top', 'cr-teaching-video' ),
+									'icon'  => 'eicon-v-align-top',
+								),
+								'center'     => array(
+									'title' => __( 'Middle', 'cr-teaching-video' ),
+									'icon'  => 'eicon-v-align-middle',
+								),
+								'flex-end'   => array(
+									'title' => __( 'Bottom', 'cr-teaching-video' ),
+									'icon'  => 'eicon-v-align-bottom',
+								),
+							),
+							'default'   => 'center',
+							'separator' => 'before',
+							'selectors' => array(
+								$this->lb() => 'align-items:{{VALUE}};',
+							),
+						)
+					);
+
+					$this->add_responsive_control(
+						'lb_pad',
+						array(
+							'label'      => __( 'Space around the video', 'cr-teaching-video' ),
+							'type'       => \Elementor\Controls_Manager::DIMENSIONS,
+							'size_units' => array( 'px', 'em', 'vh', 'vw', '%' ),
+							'selectors'  => array(
+								$this->lb() => 'padding:{{TOP}}{{UNIT}} {{RIGHT}}{{UNIT}} {{BOTTOM}}{{UNIT}} {{LEFT}}{{UNIT}};',
+							),
+						)
+					);
+
+					$this->add_responsive_control(
 						'lb_max',
 						array(
 							'label'      => __( 'Video width', 'cr-teaching-video' ),
@@ -1539,181 +2611,454 @@ add_action(
 							'range'      => array(
 								'px' => array( 'min' => 320, 'max' => 1920 ),
 								'vw' => array( 'min' => 30, 'max' => 100 ),
+								'%'  => array( 'min' => 30, 'max' => 100 ),
 							),
 							'default'    => array( 'unit' => 'px', 'size' => 1140 ),
-							'separator'  => 'before',
+							'selectors'  => array(
+								$this->lb( '.cr-lightbox__inner' ) => 'max-width:{{SIZE}}{{UNIT}};',
+							),
 						)
 					);
 
-					$this->add_control(
+					$this->add_responsive_control(
 						'lb_ratio',
 						array(
-							'label'      => __( 'Video shape', 'cr-teaching-video' ),
-							'type'       => \Elementor\Controls_Manager::SLIDER,
-							'size_units' => array( '%' ),
-							'range'      => array( '%' => array( 'min' => 30, 'max' => 180, 'step' => 0.01 ) ),
-							'default'    => array( 'unit' => '%', 'size' => 56.25 ),
-							'description' => __( 'Height as a percentage of width. 56.25 is 16:9.', 'cr-teaching-video' ),
+							'label'       => __( 'Video shape', 'cr-teaching-video' ),
+							'type'        => \Elementor\Controls_Manager::SLIDER,
+							'size_units'  => array( '%' ),
+							'range'       => array( '%' => array( 'min' => 30, 'max' => 180, 'step' => 0.01 ) ),
+							'default'     => array( 'unit' => '%', 'size' => 56.25 ),
+							'description' => __( 'Height as a percentage of width. 56.25 is 16:9, 75 is 4:3.', 'cr-teaching-video' ),
+							'selectors'   => array(
+								$this->lb( '.cr-lightbox__frame' ) => 'padding-top:{{SIZE}}{{UNIT}};',
+							),
 						)
 					);
 
 					$this->add_control(
+						'lb_frame_bg',
+						array(
+							'label'     => __( 'Colour behind the video', 'cr-teaching-video' ),
+							'type'      => \Elementor\Controls_Manager::COLOR,
+							'default'   => '#000000',
+							'selectors' => array(
+								$this->lb( '.cr-lightbox__frame' ) => 'background-color:{{VALUE}};',
+							),
+						)
+					);
+
+					$this->add_responsive_control(
 						'lb_radius',
 						array(
 							'label'      => __( 'Corner rounding', 'cr-teaching-video' ),
+							'type'       => \Elementor\Controls_Manager::DIMENSIONS,
+							'size_units' => array( 'px', '%' ),
+							'selectors'  => array(
+								$this->lb( '.cr-lightbox__frame' ) => 'border-radius:{{TOP}}{{UNIT}} {{RIGHT}}{{UNIT}} {{BOTTOM}}{{UNIT}} {{LEFT}}{{UNIT}};',
+							),
+						)
+					);
+
+					$this->add_group_control(
+						\Elementor\Group_Control_Border::get_type(),
+						array(
+							'name'     => 'lb_frame_border',
+							'selector' => $this->lb( '.cr-lightbox__frame' ),
+						)
+					);
+
+					$this->add_group_control(
+						\Elementor\Group_Control_Box_Shadow::get_type(),
+						array(
+							'name'     => 'lb_frame_shadow',
+							'selector' => $this->lb( '.cr-lightbox__frame' ),
+						)
+					);
+
+					$this->add_control(
+						'lb_bd_heading',
+						array(
+							'label'     => __( 'Background behind everything', 'cr-teaching-video' ),
+							'type'      => \Elementor\Controls_Manager::HEADING,
+							'separator' => 'before',
+						)
+					);
+
+					$this->add_group_control(
+						\Elementor\Group_Control_Background::get_type(),
+						array(
+							'name'      => 'lb_bd',
+							'types'     => array( 'classic', 'gradient' ),
+							'selector'  => $this->lb( '.cr-lightbox__backdrop' ),
+							'exclude'   => array( 'image' ),
+							'fields_options' => array(
+								'background' => array( 'default' => 'classic' ),
+								'color'      => array( 'default' => 'rgba(6,6,8,0.9)' ),
+							),
+						)
+					);
+
+					$this->add_responsive_control(
+						'lb_blur',
+						array(
+							'label'      => __( 'Blur what is behind', 'cr-teaching-video' ),
 							'type'       => \Elementor\Controls_Manager::SLIDER,
 							'size_units' => array( 'px' ),
 							'range'      => array( 'px' => array( 'min' => 0, 'max' => 40 ) ),
-							'default'    => array( 'unit' => 'px', 'size' => 6 ),
-						)
-					);
-
-					$this->add_control(
-						'lb_pad',
-						array(
-							'label'      => __( 'Space around the video', 'cr-teaching-video' ),
-							'type'       => \Elementor\Controls_Manager::SLIDER,
-							'size_units' => array( 'px' ),
-							'range'      => array( 'px' => array( 'min' => 0, 'max' => 120 ) ),
-							'default'    => array( 'unit' => 'px', 'size' => 24 ),
-						)
-					);
-
-					$this->add_control(
-						'lb_backdrop',
-						array(
-							'label'     => __( 'Background colour', 'cr-teaching-video' ),
-							'type'      => \Elementor\Controls_Manager::COLOR,
-							'default'   => 'rgba(6,6,8,0.9)',
-							'separator' => 'before',
-						)
-					);
-
-					$this->add_control(
-						'lb_blur',
-						array(
-							'label'      => __( 'Background blur', 'cr-teaching-video' ),
-							'type'       => \Elementor\Controls_Manager::SLIDER,
-							'size_units' => array( 'px' ),
-							'range'      => array( 'px' => array( 'min' => 0, 'max' => 24 ) ),
 							'default'    => array( 'unit' => 'px', 'size' => 0 ),
+							'selectors'  => array(
+								$this->lb() => '--cr-lb-blur:{{SIZE}}{{UNIT}};',
+							),
+						)
+					);
+
+					$this->end_controls_section();
+
+					$this->controls_lightbox_close();
+					$this->controls_lightbox_caption();
+				}
+
+				/* ---------------- style: lightbox close button ---------------- */
+
+				private function controls_lightbox_close() {
+
+					$this->start_controls_section(
+						'section_style_lb_close',
+						array(
+							'label'     => __( 'Lightbox close button', 'cr-teaching-video' ),
+							'tab'       => \Elementor\Controls_Manager::TAB_STYLE,
+							'condition' => array( 'display' => 'lightbox' ),
 						)
 					);
 
 					$this->add_control(
-						'lb_close_heading',
+						'lb_close_icon',
 						array(
-							'label'     => __( 'Close button', 'cr-teaching-video' ),
-							'type'      => \Elementor\Controls_Manager::HEADING,
-							'separator' => 'before',
+							'label'       => __( 'Icon', 'cr-teaching-video' ),
+							'type'        => \Elementor\Controls_Manager::ICONS,
+							'description' => __( 'Leave empty to use a plain cross.', 'cr-teaching-video' ),
+							'default'     => array(
+								'value'   => 'fas fa-times',
+								'library' => 'fa-solid',
+							),
+						)
+					);
+
+					$this->add_control(
+						'lb_close_label',
+						array(
+							'label'       => __( 'Screen reader label', 'cr-teaching-video' ),
+							'type'        => \Elementor\Controls_Manager::TEXT,
+							'default'     => __( 'Close video', 'cr-teaching-video' ),
+							'label_block' => true,
 						)
 					);
 
 					$this->add_control(
 						'lb_close_pos',
 						array(
-							'label'   => __( 'Position', 'cr-teaching-video' ),
-							'type'    => \Elementor\Controls_Manager::SELECT,
-							'default' => 'outside',
-							'options' => array(
-								'outside' => __( 'Above the video', 'cr-teaching-video' ),
-								'inside'  => __( 'Inside the top right corner', 'cr-teaching-video' ),
+							'label'     => __( 'Position', 'cr-teaching-video' ),
+							'type'      => \Elementor\Controls_Manager::SELECT,
+							'default'   => 'in-tr',
+							'separator' => 'before',
+							'options'   => array(
+								'in-tr'  => __( 'Inside the video, top right', 'cr-teaching-video' ),
+								'in-tl'  => __( 'Inside the video, top left', 'cr-teaching-video' ),
+								'out-tr' => __( 'Above the video, right', 'cr-teaching-video' ),
+								'out-tl' => __( 'Above the video, left', 'cr-teaching-video' ),
+								'scr-tr' => __( 'Corner of the screen, right', 'cr-teaching-video' ),
+								'scr-tl' => __( 'Corner of the screen, left', 'cr-teaching-video' ),
+							),
+						)
+					);
+
+					$this->add_responsive_control(
+						'lb_close_x',
+						array(
+							'label'      => __( 'Distance from the side', 'cr-teaching-video' ),
+							'type'       => \Elementor\Controls_Manager::SLIDER,
+							'size_units' => array( 'px', 'em', '%' ),
+							'range'      => array( 'px' => array( 'min' => -80, 'max' => 200 ) ),
+							'selectors'  => array(
+								$this->lb() => '--cr-cl-x:{{SIZE}}{{UNIT}};',
+							),
+						)
+					);
+
+					$this->add_responsive_control(
+						'lb_close_y',
+						array(
+							'label'      => __( 'Distance from the top', 'cr-teaching-video' ),
+							'type'       => \Elementor\Controls_Manager::SLIDER,
+							'size_units' => array( 'px', 'em', '%' ),
+							'range'      => array( 'px' => array( 'min' => -80, 'max' => 200 ) ),
+							'selectors'  => array(
+								$this->lb() => '--cr-cl-y:{{SIZE}}{{UNIT}};',
+							),
+						)
+					);
+
+					$this->add_responsive_control(
+						'lb_close_size',
+						array(
+							'label'       => __( 'Button size', 'cr-teaching-video' ),
+							'type'        => \Elementor\Controls_Manager::SLIDER,
+							'size_units'  => array( 'px', 'em' ),
+							'range'       => array( 'px' => array( 'min' => 16, 'max' => 120 ) ),
+							'default'     => array( 'unit' => 'px', 'size' => 38 ),
+							'description' => __( 'This is a minimum. Padding can make the button bigger.', 'cr-teaching-video' ),
+							'separator'   => 'before',
+							'selectors'   => array(
+								$this->lb() => '--cr-cl-size:{{SIZE}}{{UNIT}};',
+							),
+						)
+					);
+
+					$this->add_responsive_control(
+						'lb_close_icon_size',
+						array(
+							'label'      => __( 'Icon size', 'cr-teaching-video' ),
+							'type'       => \Elementor\Controls_Manager::SLIDER,
+							'size_units' => array( 'px', 'em' ),
+							'range'      => array( 'px' => array( 'min' => 6, 'max' => 80 ) ),
+							'selectors'  => array(
+								$this->lb() => '--cr-cl-icon:{{SIZE}}{{UNIT}};',
+							),
+						)
+					);
+
+					$this->add_responsive_control(
+						'lb_close_padding',
+						array(
+							'label'      => __( 'Padding', 'cr-teaching-video' ),
+							'type'       => \Elementor\Controls_Manager::DIMENSIONS,
+							'size_units' => array( 'px', 'em', '%' ),
+							'selectors'  => array(
+								$this->lb( '.cr-lightbox__close' ) => 'padding:{{TOP}}{{UNIT}} {{RIGHT}}{{UNIT}} {{BOTTOM}}{{UNIT}} {{LEFT}}{{UNIT}};',
+							),
+						)
+					);
+
+					$this->add_responsive_control(
+						'lb_close_radius',
+						array(
+							'label'      => __( 'Corner rounding', 'cr-teaching-video' ),
+							'type'       => \Elementor\Controls_Manager::DIMENSIONS,
+							'size_units' => array( 'px', '%' ),
+							'default'    => array(
+								'unit'     => '%',
+								'top'      => 50,
+								'right'    => 50,
+								'bottom'   => 50,
+								'left'     => 50,
+								'isLinked' => true,
+							),
+							'selectors'  => array(
+								$this->lb( '.cr-lightbox__close' ) => 'border-radius:{{TOP}}{{UNIT}} {{RIGHT}}{{UNIT}} {{BOTTOM}}{{UNIT}} {{LEFT}}{{UNIT}};',
 							),
 						)
 					);
 
 					$this->add_control(
-						'lb_close_size',
+						'lb_close_dur',
 						array(
-							'label'      => __( 'Size', 'cr-teaching-video' ),
+							'label'      => __( 'Hover transition speed', 'cr-teaching-video' ),
 							'type'       => \Elementor\Controls_Manager::SLIDER,
-							'size_units' => array( 'px' ),
-							'range'      => array( 'px' => array( 'min' => 20, 'max' => 90 ) ),
-							'default'    => array( 'unit' => 'px', 'size' => 38 ),
-						)
-					);
-
-					$this->add_control(
-						'lb_close_radius',
-						array(
-							'label'      => __( 'Corner rounding', 'cr-teaching-video' ),
-							'type'       => \Elementor\Controls_Manager::SLIDER,
-							'size_units' => array( 'px', '%' ),
-							'range'      => array( '%' => array( 'min' => 0, 'max' => 50 ) ),
-							'default'    => array( 'unit' => '%', 'size' => 50 ),
-						)
-					);
-
-					$this->add_control(
-						'lb_close_bw',
-						array(
-							'label'      => __( 'Border width', 'cr-teaching-video' ),
-							'type'       => \Elementor\Controls_Manager::SLIDER,
-							'size_units' => array( 'px' ),
-							'range'      => array( 'px' => array( 'min' => 0, 'max' => 8 ) ),
-							'default'    => array( 'unit' => 'px', 'size' => 0 ),
+							'size_units' => array( 's' ),
+							'range'      => array( 's' => array( 'min' => 0, 'max' => 2, 'step' => 0.05 ) ),
+							'default'    => array( 'unit' => 's', 'size' => 0.25 ),
+							'selectors'  => array(
+								$this->lb() => '--cr-cl-dur:{{SIZE}}s;',
+							),
 						)
 					);
 
 					$this->start_controls_tabs( 'lb_close_tabs' );
+
+					/* ---- normal ---- */
 
 					$this->start_controls_tab(
 						'lb_close_normal',
 						array( 'label' => __( 'Normal', 'cr-teaching-video' ) )
 					);
 
-					$this->add_control(
-						'lb_close_bg',
+					$this->add_group_control(
+						\Elementor\Group_Control_Background::get_type(),
 						array(
-							'label'   => __( 'Background', 'cr-teaching-video' ),
-							'type'    => \Elementor\Controls_Manager::COLOR,
-							'default' => 'rgba(255,255,255,0.14)',
+							'name'           => 'lb_close_bgg',
+							'types'          => array( 'classic', 'gradient' ),
+							'exclude'        => array( 'image' ),
+							'selector'       => $this->lb( '.cr-lightbox__close' ),
+							'fields_options' => array(
+								'background' => array( 'default' => 'classic' ),
+								'color'      => array( 'default' => 'rgba(255,255,255,0.14)' ),
+							),
 						)
 					);
 
 					$this->add_control(
 						'lb_close_fg',
 						array(
-							'label'   => __( 'Icon colour', 'cr-teaching-video' ),
-							'type'    => \Elementor\Controls_Manager::COLOR,
-							'default' => '#ffffff',
+							'label'     => __( 'Icon colour', 'cr-teaching-video' ),
+							'type'      => \Elementor\Controls_Manager::COLOR,
+							'default'   => '#ffffff',
+							'selectors' => array(
+								$this->lb( '.cr-lightbox__close' ) => 'color:{{VALUE}};',
+							),
 						)
 					);
 
 					$this->add_control(
-						'lb_close_bc',
+						'lb_close_opacity',
 						array(
-							'label' => __( 'Border colour', 'cr-teaching-video' ),
-							'type'  => \Elementor\Controls_Manager::COLOR,
+							'label'     => __( 'Opacity', 'cr-teaching-video' ),
+							'type'      => \Elementor\Controls_Manager::SLIDER,
+							'range'     => array( 'px' => array( 'min' => 0, 'max' => 1, 'step' => 0.01 ) ),
+							'selectors' => array(
+								$this->lb( '.cr-lightbox__close' ) => 'opacity:{{SIZE}};',
+							),
+						)
+					);
+
+					$this->add_group_control(
+						\Elementor\Group_Control_Border::get_type(),
+						array(
+							'name'     => 'lb_close_border',
+							'selector' => $this->lb( '.cr-lightbox__close' ),
+						)
+					);
+
+					$this->add_group_control(
+						\Elementor\Group_Control_Box_Shadow::get_type(),
+						array(
+							'name'     => 'lb_close_shadow',
+							'selector' => $this->lb( '.cr-lightbox__close' ),
+						)
+					);
+
+					$this->add_group_control(
+						\Elementor\Group_Control_Css_Filter::get_type(),
+						array(
+							'name'     => 'lb_close_filter',
+							'selector' => $this->lb( '.cr-lightbox__close' ),
 						)
 					);
 
 					$this->end_controls_tab();
+
+					/* ---- hover ---- */
 
 					$this->start_controls_tab(
 						'lb_close_hover',
 						array( 'label' => __( 'Hover', 'cr-teaching-video' ) )
 					);
 
-					$this->add_control(
-						'lb_close_bg_h',
+					$this->add_group_control(
+						\Elementor\Group_Control_Background::get_type(),
 						array(
-							'label'   => __( 'Background', 'cr-teaching-video' ),
-							'type'    => \Elementor\Controls_Manager::COLOR,
-							'default' => 'rgba(255,255,255,0.26)',
+							'name'           => 'lb_close_bgg_h',
+							'types'          => array( 'classic', 'gradient' ),
+							'exclude'        => array( 'image' ),
+							'selector'       => $this->lb( '.cr-lightbox__close:hover' ),
+							'fields_options' => array(
+								'background' => array( 'default' => 'classic' ),
+								'color'      => array( 'default' => 'rgba(255,255,255,0.26)' ),
+							),
 						)
 					);
 
 					$this->add_control(
 						'lb_close_fg_h',
 						array(
-							'label' => __( 'Icon colour', 'cr-teaching-video' ),
-							'type'  => \Elementor\Controls_Manager::COLOR,
+							'label'     => __( 'Icon colour', 'cr-teaching-video' ),
+							'type'      => \Elementor\Controls_Manager::COLOR,
+							'selectors' => array(
+								$this->lb( '.cr-lightbox__close:hover' ) => 'color:{{VALUE}};',
+							),
+						)
+					);
+
+					$this->add_control(
+						'lb_close_opacity_h',
+						array(
+							'label'     => __( 'Opacity', 'cr-teaching-video' ),
+							'type'      => \Elementor\Controls_Manager::SLIDER,
+							'range'     => array( 'px' => array( 'min' => 0, 'max' => 1, 'step' => 0.01 ) ),
+							'selectors' => array(
+								$this->lb( '.cr-lightbox__close:hover' ) => 'opacity:{{SIZE}};',
+							),
+						)
+					);
+
+					$this->add_control(
+						'lb_close_scale',
+						array(
+							'label'     => __( 'Scale', 'cr-teaching-video' ),
+							'type'      => \Elementor\Controls_Manager::SLIDER,
+							'range'     => array( 'px' => array( 'min' => 0.5, 'max' => 2, 'step' => 0.01 ) ),
+							'default'   => array( 'size' => 1.06 ),
+							'selectors' => array(
+								$this->lb() => '--cr-cl-scale:{{SIZE}};',
+							),
+						)
+					);
+
+					$this->add_control(
+						'lb_close_rot',
+						array(
+							'label'      => __( 'Rotate', 'cr-teaching-video' ),
+							'type'       => \Elementor\Controls_Manager::SLIDER,
+							'size_units' => array( 'deg' ),
+							'range'      => array( 'deg' => array( 'min' => -360, 'max' => 360 ) ),
+							'default'    => array( 'unit' => 'deg', 'size' => 0 ),
+							'selectors'  => array(
+								$this->lb() => '--cr-cl-rot:{{SIZE}}deg;',
+							),
+						)
+					);
+
+					$this->add_group_control(
+						\Elementor\Group_Control_Border::get_type(),
+						array(
+							'name'     => 'lb_close_border_h',
+							'selector' => $this->lb( '.cr-lightbox__close:hover' ),
+						)
+					);
+
+					$this->add_group_control(
+						\Elementor\Group_Control_Box_Shadow::get_type(),
+						array(
+							'name'     => 'lb_close_shadow_h',
+							'selector' => $this->lb( '.cr-lightbox__close:hover' ),
+						)
+					);
+
+					$this->add_group_control(
+						\Elementor\Group_Control_Css_Filter::get_type(),
+						array(
+							'name'     => 'lb_close_filter_h',
+							'selector' => $this->lb( '.cr-lightbox__close:hover' ),
 						)
 					);
 
 					$this->end_controls_tab();
 					$this->end_controls_tabs();
+
+					$this->end_controls_section();
+				}
+
+				/* ---------------- style: lightbox caption ---------------- */
+
+				private function controls_lightbox_caption() {
+
+					$this->start_controls_section(
+						'section_style_lb_caption',
+						array(
+							'label'     => __( 'Lightbox title', 'cr-teaching-video' ),
+							'tab'       => \Elementor\Controls_Manager::TAB_STYLE,
+							'condition' => array( 'display' => 'lightbox' ),
+						)
+					);
 
 					$this->add_control(
 						'lb_caption',
@@ -1722,29 +3067,77 @@ add_action(
 							'type'         => \Elementor\Controls_Manager::SWITCHER,
 							'default'      => 'yes',
 							'return_value' => 'yes',
-							'separator'    => 'before',
+						)
+					);
+
+					$this->add_group_control(
+						\Elementor\Group_Control_Typography::get_type(),
+						array(
+							'name'      => 'lb_cap_typo',
+							'selector'  => $this->lb( '.cr-lightbox__caption' ),
+							'condition' => array( 'lb_caption' => 'yes' ),
 						)
 					);
 
 					$this->add_control(
 						'lb_cap_color',
 						array(
-							'label'     => __( 'Title colour', 'cr-teaching-video' ),
+							'label'     => __( 'Colour', 'cr-teaching-video' ),
 							'type'      => \Elementor\Controls_Manager::COLOR,
 							'default'   => '#e9e9ea',
+							'condition' => array( 'lb_caption' => 'yes' ),
+							'selectors' => array(
+								$this->lb( '.cr-lightbox__caption' ) => 'color:{{VALUE}};',
+							),
+						)
+					);
+
+					$this->add_group_control(
+						\Elementor\Group_Control_Text_Shadow::get_type(),
+						array(
+							'name'      => 'lb_cap_shadow',
+							'selector'  => $this->lb( '.cr-lightbox__caption' ),
 							'condition' => array( 'lb_caption' => 'yes' ),
 						)
 					);
 
-					$this->add_control(
-						'lb_cap_size',
+					$this->add_responsive_control(
+						'lb_cap_align',
 						array(
-							'label'      => __( 'Title size', 'cr-teaching-video' ),
-							'type'       => \Elementor\Controls_Manager::SLIDER,
-							'size_units' => array( 'px' ),
-							'range'      => array( 'px' => array( 'min' => 10, 'max' => 40 ) ),
-							'default'    => array( 'unit' => 'px', 'size' => 15 ),
+							'label'     => __( 'Alignment', 'cr-teaching-video' ),
+							'type'      => \Elementor\Controls_Manager::CHOOSE,
+							'options'   => array(
+								'left'   => array(
+									'title' => __( 'Left', 'cr-teaching-video' ),
+									'icon'  => 'eicon-text-align-left',
+								),
+								'center' => array(
+									'title' => __( 'Centre', 'cr-teaching-video' ),
+									'icon'  => 'eicon-text-align-center',
+								),
+								'right'  => array(
+									'title' => __( 'Right', 'cr-teaching-video' ),
+									'icon'  => 'eicon-text-align-right',
+								),
+							),
+							'default'   => 'center',
+							'condition' => array( 'lb_caption' => 'yes' ),
+							'selectors' => array(
+								$this->lb( '.cr-lightbox__caption' ) => 'text-align:{{VALUE}};',
+							),
+						)
+					);
+
+					$this->add_responsive_control(
+						'lb_cap_margin',
+						array(
+							'label'      => __( 'Margin', 'cr-teaching-video' ),
+							'type'       => \Elementor\Controls_Manager::DIMENSIONS,
+							'size_units' => array( 'px', 'em', '%' ),
 							'condition'  => array( 'lb_caption' => 'yes' ),
+							'selectors'  => array(
+								$this->lb( '.cr-lightbox__caption' ) => 'margin:{{TOP}}{{UNIT}} {{RIGHT}}{{UNIT}} {{BOTTOM}}{{UNIT}} {{LEFT}}{{UNIT}};',
+							),
 						)
 					);
 
@@ -1752,6 +3145,1143 @@ add_action(
 				}
 
 				/* ---------------- style: outbound button ---------------- */
+
+				/* ---------------- style: the parts list ---------------- */
+
+				private function controls_playlist() {
+
+					$this->start_controls_section(
+						'section_style_playlist',
+						array(
+							'label'     => __( 'Parts list', 'cr-teaching-video' ),
+							'tab'       => \Elementor\Controls_Manager::TAB_STYLE,
+							'condition' => array(
+								'parts_enable'   => 'yes',
+								'multi_behavior' => 'playlist',
+							),
+						)
+					);
+
+					$this->add_responsive_control(
+						'pl_dir',
+						array(
+							'label'          => __( 'Where the list sits', 'cr-teaching-video' ),
+							'type'           => \Elementor\Controls_Manager::SELECT,
+							'default'        => 'row',
+							'tablet_default' => 'column',
+							'mobile_default' => 'column',
+							'options'        => array(
+								'row'            => __( 'Beside the player, on the right', 'cr-teaching-video' ),
+								'row-reverse'    => __( 'Beside the player, on the left', 'cr-teaching-video' ),
+								'column'         => __( 'Under the player', 'cr-teaching-video' ),
+								'column-reverse' => __( 'Above the player', 'cr-teaching-video' ),
+							),
+							'selectors'      => array(
+								'{{WRAPPER}} .cr-playlist' => 'flex-direction:{{VALUE}};',
+							),
+						)
+					);
+
+					$this->add_responsive_control(
+						'pl_width',
+						array(
+							'label'          => __( 'List width', 'cr-teaching-video' ),
+							'type'           => \Elementor\Controls_Manager::SLIDER,
+							'size_units'     => array( 'px', '%', 'vw' ),
+							'range'          => array(
+								'px' => array( 'min' => 140, 'max' => 720 ),
+								'%'  => array( 'min' => 10, 'max' => 100 ),
+							),
+							'default'        => array( 'unit' => 'px', 'size' => 320 ),
+							'tablet_default' => array( 'unit' => '%', 'size' => 100 ),
+							'mobile_default' => array( 'unit' => '%', 'size' => 100 ),
+							'selectors'      => array(
+								'{{WRAPPER}} .cr-playlist__list' => 'width:{{SIZE}}{{UNIT}};',
+							),
+						)
+					);
+
+					$this->add_responsive_control(
+						'pl_gap',
+						array(
+							'label'      => __( 'Space between player and list', 'cr-teaching-video' ),
+							'type'       => \Elementor\Controls_Manager::SLIDER,
+							'size_units' => array( 'px', 'rem' ),
+							'range'      => array( 'px' => array( 'min' => 0, 'max' => 90 ) ),
+							'default'    => array( 'unit' => 'px', 'size' => 18 ),
+							'selectors'  => array(
+								'{{WRAPPER}} .cr-playlist' => 'gap:{{SIZE}}{{UNIT}};',
+							),
+						)
+					);
+
+					/* A new control id on purpose. The old pl_maxh was saved as 0 by
+					   earlier versions, which collapsed the list, and a control that no
+					   longer exists writes no CSS, so those saved zeros go quiet on
+					   their own with nothing to migrate. */
+					$this->add_responsive_control(
+						'pl_maxheight',
+						array(
+							'label'       => __( 'Tallest the list may get', 'cr-teaching-video' ),
+							'type'        => \Elementor\Controls_Manager::SLIDER,
+							'size_units'  => array( 'px', 'vh' ),
+							'range'       => array(
+								'px' => array( 'min' => 120, 'max' => 1200 ),
+								'vh' => array( 'min' => 10, 'max' => 100 ),
+							),
+							'description' => __( 'Leave this empty and the list runs its full length. Give it a height and anything taller scrolls inside the list, with the heading staying put above it.', 'cr-teaching-video' ),
+							'selectors'   => array(
+								'{{WRAPPER}} .cr-playlist__items' => 'max-height:{{SIZE}}{{UNIT}};overflow-y:auto;',
+							),
+						)
+					);
+
+					$this->add_responsive_control(
+						'pl_igap',
+						array(
+							'label'      => __( 'Space between parts', 'cr-teaching-video' ),
+							'type'       => \Elementor\Controls_Manager::SLIDER,
+							'size_units' => array( 'px', 'rem' ),
+							'range'      => array( 'px' => array( 'min' => 0, 'max' => 40 ) ),
+							'default'    => array( 'unit' => 'px', 'size' => 8 ),
+							'selectors'  => array(
+								'{{WRAPPER}} .cr-playlist__items' => 'gap:{{SIZE}}{{UNIT}};',
+							),
+						)
+					);
+
+					$this->add_responsive_control(
+						'pl_align',
+						array(
+							'label'     => __( 'Vertical alignment', 'cr-teaching-video' ),
+							'type'      => \Elementor\Controls_Manager::SELECT,
+							'default'   => 'flex-start',
+							'options'   => array(
+								'flex-start' => __( 'Top', 'cr-teaching-video' ),
+								'center'     => __( 'Middle', 'cr-teaching-video' ),
+								'flex-end'   => __( 'Bottom', 'cr-teaching-video' ),
+								'stretch'    => __( 'Same height', 'cr-teaching-video' ),
+							),
+							'selectors' => array(
+								'{{WRAPPER}} .cr-playlist' => 'align-items:{{VALUE}};',
+							),
+						)
+					);
+
+					$this->add_group_control(
+						\Elementor\Group_Control_Background::get_type(),
+						array(
+							'name'     => 'pl_bg',
+							'label'    => __( 'Background', 'cr-teaching-video' ),
+							'types'    => array( 'classic', 'gradient' ),
+							'selector' => '{{WRAPPER}} .cr-playlist__list',
+						)
+					);
+
+					$this->add_group_control(
+						\Elementor\Group_Control_Border::get_type(),
+						array(
+							'name'     => 'pl_border',
+							'label'    => __( 'Border', 'cr-teaching-video' ),
+							'selector' => '{{WRAPPER}} .cr-playlist__list',
+						)
+					);
+
+					$this->add_responsive_control(
+						'pl_radius',
+						array(
+							'label'      => __( 'Rounded corners', 'cr-teaching-video' ),
+							'type'       => \Elementor\Controls_Manager::DIMENSIONS,
+							'size_units' => array( 'px', '%' ),
+							'selectors'  => array(
+								'{{WRAPPER}} .cr-playlist__list' => 'border-radius:{{TOP}}{{UNIT}} {{RIGHT}}{{UNIT}} {{BOTTOM}}{{UNIT}} {{LEFT}}{{UNIT}};',
+							),
+						)
+					);
+
+					$this->add_group_control(
+						\Elementor\Group_Control_Box_Shadow::get_type(),
+						array(
+							'name'     => 'pl_shadow',
+							'label'    => __( 'Drop shadow', 'cr-teaching-video' ),
+							'selector' => '{{WRAPPER}} .cr-playlist__list',
+						)
+					);
+
+					$this->add_responsive_control(
+						'pl_padding',
+						array(
+							'label'      => __( 'Inner spacing', 'cr-teaching-video' ),
+							'type'       => \Elementor\Controls_Manager::DIMENSIONS,
+							'size_units' => array( 'px', 'em', '%' ),
+							'selectors'  => array(
+								'{{WRAPPER}} .cr-playlist__list' => 'padding:{{TOP}}{{UNIT}} {{RIGHT}}{{UNIT}} {{BOTTOM}}{{UNIT}} {{LEFT}}{{UNIT}};',
+							),
+						)
+					);
+
+					$this->add_responsive_control(
+						'pl_margin',
+						array(
+							'label'      => __( 'Outer spacing', 'cr-teaching-video' ),
+							'type'       => \Elementor\Controls_Manager::DIMENSIONS,
+							'size_units' => array( 'px', 'em', '%' ),
+							'selectors'  => array(
+								'{{WRAPPER}} .cr-playlist__list' => 'margin:{{TOP}}{{UNIT}} {{RIGHT}}{{UNIT}} {{BOTTOM}}{{UNIT}} {{LEFT}}{{UNIT}};',
+							),
+						)
+					);
+
+					$this->end_controls_section();
+				}
+
+				/* ---------------- style: heading above the parts ---------------- */
+
+				private function controls_playlist_header() {
+
+					$this->start_controls_section(
+						'section_style_playlist_header',
+						array(
+							'label'     => __( 'Parts list heading', 'cr-teaching-video' ),
+							'tab'       => \Elementor\Controls_Manager::TAB_STYLE,
+							'condition' => array(
+								'parts_enable'   => 'yes',
+								'multi_behavior' => 'playlist',
+								'pl_header_show' => 'yes',
+							),
+						)
+					);
+
+					$this->add_responsive_control(
+						'plh_align',
+						array(
+							'label'     => __( 'Alignment', 'cr-teaching-video' ),
+							'type'      => \Elementor\Controls_Manager::CHOOSE,
+							'options'   => array(
+								'left'   => array(
+									'title' => __( 'Left', 'cr-teaching-video' ),
+									'icon'  => 'eicon-text-align-left',
+								),
+								'center' => array(
+									'title' => __( 'Centre', 'cr-teaching-video' ),
+									'icon'  => 'eicon-text-align-center',
+								),
+								'right'  => array(
+									'title' => __( 'Right', 'cr-teaching-video' ),
+									'icon'  => 'eicon-text-align-right',
+								),
+							),
+							'selectors' => array(
+								'{{WRAPPER}} .cr-playlist__heading' => 'text-align:{{VALUE}};',
+							),
+						)
+					);
+
+					$this->add_group_control(
+						\Elementor\Group_Control_Typography::get_type(),
+						array(
+							'name'     => 'plh_typo',
+							'selector' => '{{WRAPPER}} .cr-playlist__heading',
+						)
+					);
+
+					$this->add_control(
+						'plh_color',
+						array(
+							'label'     => __( 'Colour', 'cr-teaching-video' ),
+							'type'      => \Elementor\Controls_Manager::COLOR,
+							'selectors' => array(
+								'{{WRAPPER}} .cr-playlist__heading' => 'color:{{VALUE}};',
+							),
+						)
+					);
+
+					$this->add_group_control(
+						\Elementor\Group_Control_Text_Shadow::get_type(),
+						array(
+							'name'     => 'plh_tshadow',
+							'label'    => __( 'Text shadow', 'cr-teaching-video' ),
+							'selector' => '{{WRAPPER}} .cr-playlist__heading',
+						)
+					);
+
+					$this->add_group_control(
+						\Elementor\Group_Control_Background::get_type(),
+						array(
+							'name'     => 'plh_bg',
+							'label'    => __( 'Background', 'cr-teaching-video' ),
+							'types'    => array( 'classic', 'gradient' ),
+							'selector' => '{{WRAPPER}} .cr-playlist__heading',
+						)
+					);
+
+					$this->add_group_control(
+						\Elementor\Group_Control_Border::get_type(),
+						array(
+							'name'     => 'plh_border',
+							'label'    => __( 'Border', 'cr-teaching-video' ),
+							'selector' => '{{WRAPPER}} .cr-playlist__heading',
+						)
+					);
+
+					$this->add_responsive_control(
+						'plh_radius',
+						array(
+							'label'      => __( 'Rounded corners', 'cr-teaching-video' ),
+							'type'       => \Elementor\Controls_Manager::DIMENSIONS,
+							'size_units' => array( 'px', '%' ),
+							'selectors'  => array(
+								'{{WRAPPER}} .cr-playlist__heading' => 'border-radius:{{TOP}}{{UNIT}} {{RIGHT}}{{UNIT}} {{BOTTOM}}{{UNIT}} {{LEFT}}{{UNIT}};',
+							),
+						)
+					);
+
+					$this->add_group_control(
+						\Elementor\Group_Control_Box_Shadow::get_type(),
+						array(
+							'name'     => 'plh_shadow',
+							'label'    => __( 'Drop shadow', 'cr-teaching-video' ),
+							'selector' => '{{WRAPPER}} .cr-playlist__heading',
+						)
+					);
+
+					$this->add_group_control(
+						\Elementor\Group_Control_Css_Filter::get_type(),
+						array(
+							'name'     => 'plh_filter',
+							'label'    => __( 'Filters', 'cr-teaching-video' ),
+							'selector' => '{{WRAPPER}} .cr-playlist__heading',
+						)
+					);
+
+					$this->add_responsive_control(
+						'plh_padding',
+						array(
+							'label'      => __( 'Inner spacing', 'cr-teaching-video' ),
+							'type'       => \Elementor\Controls_Manager::DIMENSIONS,
+							'size_units' => array( 'px', 'em' ),
+							'selectors'  => array(
+								'{{WRAPPER}} .cr-playlist__heading' => 'padding:{{TOP}}{{UNIT}} {{RIGHT}}{{UNIT}} {{BOTTOM}}{{UNIT}} {{LEFT}}{{UNIT}};',
+							),
+						)
+					);
+
+					$this->add_responsive_control(
+						'plh_margin',
+						array(
+							'label'      => __( 'Outer spacing', 'cr-teaching-video' ),
+							'type'       => \Elementor\Controls_Manager::DIMENSIONS,
+							'size_units' => array( 'px', 'em' ),
+							'default'    => array( 'unit' => 'px', 'top' => 0, 'right' => 0, 'bottom' => 10, 'left' => 0, 'isLinked' => false ),
+							'selectors'  => array(
+								'{{WRAPPER}} .cr-playlist__heading' => 'margin:{{TOP}}{{UNIT}} {{RIGHT}}{{UNIT}} {{BOTTOM}}{{UNIT}} {{LEFT}}{{UNIT}};',
+							),
+						)
+					);
+
+					$this->end_controls_section();
+				}
+
+				/* ---------------- style: one part in the list ---------------- */
+
+				private function controls_playlist_item() {
+
+					$this->start_controls_section(
+						'section_style_playlist_item',
+						array(
+							'label'     => __( 'Parts list items', 'cr-teaching-video' ),
+							'tab'       => \Elementor\Controls_Manager::TAB_STYLE,
+							'condition' => array(
+								'parts_enable'   => 'yes',
+								'multi_behavior' => 'playlist',
+							),
+						)
+					);
+
+					$this->add_responsive_control(
+						'pli_padding',
+						array(
+							'label'      => __( 'Inner spacing', 'cr-teaching-video' ),
+							'type'       => \Elementor\Controls_Manager::DIMENSIONS,
+							'size_units' => array( 'px', 'em' ),
+							'default'    => array( 'unit' => 'px', 'top' => 10, 'right' => 10, 'bottom' => 10, 'left' => 10, 'isLinked' => true ),
+							'selectors'  => array(
+								'{{WRAPPER}} .cr-playlist__item' => 'padding:{{TOP}}{{UNIT}} {{RIGHT}}{{UNIT}} {{BOTTOM}}{{UNIT}} {{LEFT}}{{UNIT}};',
+							),
+						)
+					);
+
+					$this->add_responsive_control(
+						'pli_gap',
+						array(
+							'label'      => __( 'Space between number, picture and text', 'cr-teaching-video' ),
+							'type'       => \Elementor\Controls_Manager::SLIDER,
+							'size_units' => array( 'px', 'rem' ),
+							'range'      => array( 'px' => array( 'min' => 0, 'max' => 40 ) ),
+							'default'    => array( 'unit' => 'px', 'size' => 12 ),
+							'selectors'  => array(
+								'{{WRAPPER}} .cr-playlist__item' => 'gap:{{SIZE}}{{UNIT}};',
+							),
+						)
+					);
+
+					$this->add_responsive_control(
+						'pli_align',
+						array(
+							'label'     => __( 'Vertical alignment', 'cr-teaching-video' ),
+							'type'      => \Elementor\Controls_Manager::SELECT,
+							'default'   => 'center',
+							'options'   => array(
+								'flex-start' => __( 'Top', 'cr-teaching-video' ),
+								'center'     => __( 'Middle', 'cr-teaching-video' ),
+								'flex-end'   => __( 'Bottom', 'cr-teaching-video' ),
+							),
+							'selectors' => array(
+								'{{WRAPPER}} .cr-playlist__item' => 'align-items:{{VALUE}};',
+							),
+						)
+					);
+
+					$this->add_responsive_control(
+						'pli_radius',
+						array(
+							'label'      => __( 'Rounded corners', 'cr-teaching-video' ),
+							'type'       => \Elementor\Controls_Manager::DIMENSIONS,
+							'size_units' => array( 'px', '%' ),
+							'selectors'  => array(
+								'{{WRAPPER}} .cr-playlist__item' => 'border-radius:{{TOP}}{{UNIT}} {{RIGHT}}{{UNIT}} {{BOTTOM}}{{UNIT}} {{LEFT}}{{UNIT}};',
+							),
+						)
+					);
+
+					$this->add_control(
+						'pli_dur',
+						array(
+							'label'      => __( 'Fade speed', 'cr-teaching-video' ),
+							'type'       => \Elementor\Controls_Manager::SLIDER,
+							'size_units' => array( 's' ),
+							'range'      => array( 's' => array( 'min' => 0, 'max' => 1.5, 'step' => 0.05 ) ),
+							'default'    => array( 'unit' => 's', 'size' => 0.25 ),
+							'selectors'  => array(
+								'{{WRAPPER}} .cr-playlist__item' => 'transition-duration:{{SIZE}}s;',
+							),
+						)
+					);
+
+					$this->start_controls_tabs( 'pli_tabs' );
+
+					/* --- resting --- */
+
+					$this->start_controls_tab(
+						'pli_tab_normal',
+						array( 'label' => __( 'Resting', 'cr-teaching-video' ) )
+					);
+
+					$this->add_group_control(
+						\Elementor\Group_Control_Background::get_type(),
+						array(
+							'name'     => 'pli_bg',
+							'label'    => __( 'Background', 'cr-teaching-video' ),
+							'types'    => array( 'classic', 'gradient' ),
+							'selector' => '{{WRAPPER}} .cr-playlist__item',
+						)
+					);
+
+					$this->add_group_control(
+						\Elementor\Group_Control_Border::get_type(),
+						array(
+							'name'     => 'pli_border',
+							'label'    => __( 'Border', 'cr-teaching-video' ),
+							'selector' => '{{WRAPPER}} .cr-playlist__item',
+						)
+					);
+
+					$this->add_group_control(
+						\Elementor\Group_Control_Box_Shadow::get_type(),
+						array(
+							'name'     => 'pli_shadow',
+							'label'    => __( 'Drop shadow', 'cr-teaching-video' ),
+							'selector' => '{{WRAPPER}} .cr-playlist__item',
+						)
+					);
+
+					$this->add_group_control(
+						\Elementor\Group_Control_Css_Filter::get_type(),
+						array(
+							'name'     => 'pli_filter',
+							'label'    => __( 'Filters', 'cr-teaching-video' ),
+							'selector' => '{{WRAPPER}} .cr-playlist__item',
+						)
+					);
+
+					$this->end_controls_tab();
+
+					/* --- hover --- */
+
+					$this->start_controls_tab(
+						'pli_tab_hover',
+						array( 'label' => __( 'Hover', 'cr-teaching-video' ) )
+					);
+
+					$this->add_group_control(
+						\Elementor\Group_Control_Background::get_type(),
+						array(
+							'name'     => 'pli_bg_h',
+							'label'    => __( 'Background', 'cr-teaching-video' ),
+							'types'    => array( 'classic', 'gradient' ),
+							'selector' => '{{WRAPPER}} .cr-playlist__item:hover',
+						)
+					);
+
+					$this->add_control(
+						'pli_bc_h',
+						array(
+							'label'     => __( 'Border colour', 'cr-teaching-video' ),
+							'type'      => \Elementor\Controls_Manager::COLOR,
+							'selectors' => array(
+								'{{WRAPPER}} .cr-playlist__item:hover' => 'border-color:{{VALUE}};',
+							),
+						)
+					);
+
+					$this->add_control(
+						'pli_scale_h',
+						array(
+							'label'     => __( 'Scale', 'cr-teaching-video' ),
+							'type'      => \Elementor\Controls_Manager::SLIDER,
+							'range'     => array( 'px' => array( 'min' => 0.9, 'max' => 1.2, 'step' => 0.01 ) ),
+							'default'   => array( 'size' => 1 ),
+							'selectors' => array(
+								'{{WRAPPER}} .cr-playlist__item:hover' => 'transform:scale({{SIZE}});',
+							),
+						)
+					);
+
+					$this->add_group_control(
+						\Elementor\Group_Control_Box_Shadow::get_type(),
+						array(
+							'name'     => 'pli_shadow_h',
+							'label'    => __( 'Drop shadow', 'cr-teaching-video' ),
+							'selector' => '{{WRAPPER}} .cr-playlist__item:hover',
+						)
+					);
+
+					$this->add_group_control(
+						\Elementor\Group_Control_Css_Filter::get_type(),
+						array(
+							'name'     => 'pli_filter_h',
+							'label'    => __( 'Filters', 'cr-teaching-video' ),
+							'selector' => '{{WRAPPER}} .cr-playlist__item:hover',
+						)
+					);
+
+					$this->end_controls_tab();
+
+					/* --- the one that is playing --- */
+
+					$this->start_controls_tab(
+						'pli_tab_active',
+						array( 'label' => __( 'Playing', 'cr-teaching-video' ) )
+					);
+
+					$this->add_group_control(
+						\Elementor\Group_Control_Background::get_type(),
+						array(
+							'name'     => 'pli_bg_a',
+							'label'    => __( 'Background', 'cr-teaching-video' ),
+							'types'    => array( 'classic', 'gradient' ),
+							'selector' => '{{WRAPPER}} .cr-playlist__item.is-active',
+						)
+					);
+
+					$this->add_control(
+						'pli_bc_a',
+						array(
+							'label'     => __( 'Border colour', 'cr-teaching-video' ),
+							'type'      => \Elementor\Controls_Manager::COLOR,
+							'selectors' => array(
+								'{{WRAPPER}} .cr-playlist__item.is-active' => 'border-color:{{VALUE}};',
+							),
+						)
+					);
+
+					$this->add_group_control(
+						\Elementor\Group_Control_Box_Shadow::get_type(),
+						array(
+							'name'     => 'pli_shadow_a',
+							'label'    => __( 'Drop shadow', 'cr-teaching-video' ),
+							'selector' => '{{WRAPPER}} .cr-playlist__item.is-active',
+						)
+					);
+
+					$this->add_group_control(
+						\Elementor\Group_Control_Css_Filter::get_type(),
+						array(
+							'name'     => 'pli_filter_a',
+							'label'    => __( 'Filters', 'cr-teaching-video' ),
+							'selector' => '{{WRAPPER}} .cr-playlist__item.is-active',
+						)
+					);
+
+					$this->end_controls_tab();
+					$this->end_controls_tabs();
+
+					/* --- the number --- */
+
+					$this->add_control(
+						'pln_heading',
+						array(
+							'label'     => __( 'Number', 'cr-teaching-video' ),
+							'type'      => \Elementor\Controls_Manager::HEADING,
+							'separator' => 'before',
+						)
+					);
+
+					$this->add_control(
+						'pln_show',
+						array(
+							'label'        => __( 'Show the number', 'cr-teaching-video' ),
+							'type'         => \Elementor\Controls_Manager::SWITCHER,
+							'default'      => 'yes',
+							'return_value' => 'yes',
+						)
+					);
+
+					$this->add_group_control(
+						\Elementor\Group_Control_Typography::get_type(),
+						array(
+							'name'      => 'pln_typo',
+							'selector'  => '{{WRAPPER}} .cr-playlist__num',
+							'condition' => array( 'pln_show' => 'yes' ),
+						)
+					);
+
+					$this->add_control(
+						'pln_color',
+						array(
+							'label'     => __( 'Colour', 'cr-teaching-video' ),
+							'type'      => \Elementor\Controls_Manager::COLOR,
+							'selectors' => array(
+								'{{WRAPPER}} .cr-playlist__num' => 'color:{{VALUE}};',
+							),
+							'condition' => array( 'pln_show' => 'yes' ),
+						)
+					);
+
+					$this->add_control(
+						'pln_color_a',
+						array(
+							'label'     => __( 'Colour while playing', 'cr-teaching-video' ),
+							'type'      => \Elementor\Controls_Manager::COLOR,
+							'selectors' => array(
+								'{{WRAPPER}} .cr-playlist__item.is-active .cr-playlist__num' => 'color:{{VALUE}};',
+							),
+							'condition' => array( 'pln_show' => 'yes' ),
+						)
+					);
+
+					$this->add_responsive_control(
+						'pln_width',
+						array(
+							'label'      => __( 'Reserved width', 'cr-teaching-video' ),
+							'type'       => \Elementor\Controls_Manager::SLIDER,
+							'size_units' => array( 'px', 'em' ),
+							'range'      => array( 'px' => array( 'min' => 0, 'max' => 80 ) ),
+							'selectors'  => array(
+								'{{WRAPPER}} .cr-playlist__num' => 'min-width:{{SIZE}}{{UNIT}};',
+							),
+							'condition'  => array( 'pln_show' => 'yes' ),
+						)
+					);
+
+					/* --- the title --- */
+
+					$this->add_control(
+						'plt_heading',
+						array(
+							'label'     => __( 'Title', 'cr-teaching-video' ),
+							'type'      => \Elementor\Controls_Manager::HEADING,
+							'separator' => 'before',
+						)
+					);
+
+					$this->add_group_control(
+						\Elementor\Group_Control_Typography::get_type(),
+						array(
+							'name'     => 'plt_typo',
+							'selector' => '{{WRAPPER}} .cr-playlist__title',
+						)
+					);
+
+					$this->add_control(
+						'plt_color',
+						array(
+							'label'     => __( 'Colour', 'cr-teaching-video' ),
+							'type'      => \Elementor\Controls_Manager::COLOR,
+							'selectors' => array(
+								'{{WRAPPER}} .cr-playlist__title' => 'color:{{VALUE}};',
+							),
+						)
+					);
+
+					$this->add_control(
+						'plt_color_h',
+						array(
+							'label'     => __( 'Colour on hover', 'cr-teaching-video' ),
+							'type'      => \Elementor\Controls_Manager::COLOR,
+							'selectors' => array(
+								'{{WRAPPER}} .cr-playlist__item:hover .cr-playlist__title' => 'color:{{VALUE}};',
+							),
+						)
+					);
+
+					$this->add_control(
+						'plt_color_a',
+						array(
+							'label'     => __( 'Colour while playing', 'cr-teaching-video' ),
+							'type'      => \Elementor\Controls_Manager::COLOR,
+							'selectors' => array(
+								'{{WRAPPER}} .cr-playlist__item.is-active .cr-playlist__title' => 'color:{{VALUE}};',
+							),
+						)
+					);
+
+					$this->add_group_control(
+						\Elementor\Group_Control_Text_Shadow::get_type(),
+						array(
+							'name'     => 'plt_tshadow',
+							'label'    => __( 'Text shadow', 'cr-teaching-video' ),
+							'selector' => '{{WRAPPER}} .cr-playlist__title',
+						)
+					);
+
+					/* --- the length --- */
+
+					$this->add_control(
+						'pld_heading',
+						array(
+							'label'     => __( 'Length', 'cr-teaching-video' ),
+							'type'      => \Elementor\Controls_Manager::HEADING,
+							'separator' => 'before',
+						)
+					);
+
+					$this->add_control(
+						'pld_show',
+						array(
+							'label'        => __( 'Show the length', 'cr-teaching-video' ),
+							'type'         => \Elementor\Controls_Manager::SWITCHER,
+							'default'      => 'yes',
+							'return_value' => 'yes',
+						)
+					);
+
+					$this->add_group_control(
+						\Elementor\Group_Control_Typography::get_type(),
+						array(
+							'name'      => 'pld_typo',
+							'selector'  => '{{WRAPPER}} .cr-playlist__len',
+							'condition' => array( 'pld_show' => 'yes' ),
+						)
+					);
+
+					$this->add_control(
+						'pld_color',
+						array(
+							'label'     => __( 'Colour', 'cr-teaching-video' ),
+							'type'      => \Elementor\Controls_Manager::COLOR,
+							'selectors' => array(
+								'{{WRAPPER}} .cr-playlist__len' => 'color:{{VALUE}};opacity:1;',
+							),
+							'condition' => array( 'pld_show' => 'yes' ),
+						)
+					);
+
+					$this->add_control(
+						'pld_color_a',
+						array(
+							'label'     => __( 'Colour while playing', 'cr-teaching-video' ),
+							'type'      => \Elementor\Controls_Manager::COLOR,
+							'selectors' => array(
+								'{{WRAPPER}} .cr-playlist__item.is-active .cr-playlist__len' => 'color:{{VALUE}};opacity:1;',
+							),
+							'condition' => array( 'pld_show' => 'yes' ),
+						)
+					);
+
+					/* --- the picture --- */
+
+					$this->add_control(
+						'plth_heading',
+						array(
+							'label'     => __( 'Picture', 'cr-teaching-video' ),
+							'type'      => \Elementor\Controls_Manager::HEADING,
+							'separator' => 'before',
+							'condition' => array( 'parts_thumbs' => 'yes' ),
+						)
+					);
+
+					$this->add_responsive_control(
+						'plth_width',
+						array(
+							'label'      => __( 'Width', 'cr-teaching-video' ),
+							'type'       => \Elementor\Controls_Manager::SLIDER,
+							'size_units' => array( 'px', '%' ),
+							'range'      => array( 'px' => array( 'min' => 40, 'max' => 320 ) ),
+							'default'    => array( 'unit' => 'px', 'size' => 92 ),
+							'selectors'  => array(
+								'{{WRAPPER}} .cr-playlist__thumb' => 'width:{{SIZE}}{{UNIT}};',
+							),
+							'condition'  => array( 'parts_thumbs' => 'yes' ),
+						)
+					);
+
+					$this->add_responsive_control(
+						'plth_radius',
+						array(
+							'label'      => __( 'Rounded corners', 'cr-teaching-video' ),
+							'type'       => \Elementor\Controls_Manager::DIMENSIONS,
+							'size_units' => array( 'px', '%' ),
+							'selectors'  => array(
+								'{{WRAPPER}} .cr-playlist__thumb' => 'border-radius:{{TOP}}{{UNIT}} {{RIGHT}}{{UNIT}} {{BOTTOM}}{{UNIT}} {{LEFT}}{{UNIT}};',
+							),
+							'condition'  => array( 'parts_thumbs' => 'yes' ),
+						)
+					);
+
+					$this->add_group_control(
+						\Elementor\Group_Control_Border::get_type(),
+						array(
+							'name'      => 'plth_border',
+							'label'     => __( 'Border', 'cr-teaching-video' ),
+							'selector'  => '{{WRAPPER}} .cr-playlist__thumb',
+							'condition' => array( 'parts_thumbs' => 'yes' ),
+						)
+					);
+
+					$this->add_group_control(
+						\Elementor\Group_Control_Css_Filter::get_type(),
+						array(
+							'name'      => 'plth_filter',
+							'label'     => __( 'Filters', 'cr-teaching-video' ),
+							'selector'  => '{{WRAPPER}} .cr-playlist__thumb img',
+							'condition' => array( 'parts_thumbs' => 'yes' ),
+						)
+					);
+
+					$this->add_group_control(
+						\Elementor\Group_Control_Css_Filter::get_type(),
+						array(
+							'name'      => 'plth_filter_a',
+							'label'     => __( 'Filters while playing', 'cr-teaching-video' ),
+							'selector'  => '{{WRAPPER}} .cr-playlist__item.is-active .cr-playlist__thumb img',
+							'condition' => array( 'parts_thumbs' => 'yes' ),
+						)
+					);
+
+					/* --- the mark on whichever part is playing --- */
+
+					$this->add_control(
+						'plm_heading',
+						array(
+							'label'     => __( 'Mark on the part that is playing', 'cr-teaching-video' ),
+							'type'      => \Elementor\Controls_Manager::HEADING,
+							'separator' => 'before',
+						)
+					);
+
+					$this->add_control(
+						'plm_icon',
+						array(
+							'label'   => __( 'Icon', 'cr-teaching-video' ),
+							'type'    => \Elementor\Controls_Manager::ICONS,
+							'default' => array(
+								'value'   => 'fas fa-volume-up',
+								'library' => 'fa-solid',
+							),
+						)
+					);
+
+					$this->add_responsive_control(
+						'plm_size',
+						array(
+							'label'      => __( 'Size', 'cr-teaching-video' ),
+							'type'       => \Elementor\Controls_Manager::SLIDER,
+							'size_units' => array( 'px', 'em' ),
+							'range'      => array( 'px' => array( 'min' => 8, 'max' => 48 ) ),
+							'default'    => array( 'unit' => 'px', 'size' => 14 ),
+							'selectors'  => array(
+								'{{WRAPPER}} .cr-playlist__mark' => 'font-size:{{SIZE}}{{UNIT}};',
+							),
+						)
+					);
+
+					$this->add_control(
+						'plm_color',
+						array(
+							'label'     => __( 'Colour', 'cr-teaching-video' ),
+							'type'      => \Elementor\Controls_Manager::COLOR,
+							'selectors' => array(
+								'{{WRAPPER}} .cr-playlist__mark' => 'color:{{VALUE}};',
+							),
+						)
+					);
+
+					$this->end_controls_section();
+				}
+
+				/* ---------------- style: parts count on a card ---------------- */
+
+				private function controls_parts_count() {
+
+					$this->start_controls_section(
+						'section_style_parts_count',
+						array(
+							'label'     => __( 'Parts count badge', 'cr-teaching-video' ),
+							'tab'       => \Elementor\Controls_Manager::TAB_STYLE,
+							'condition' => array(
+								'parts_enable'     => 'yes',
+								'parts_count_show' => 'yes',
+								'multi_behavior'   => array( 'link', 'first' ),
+							),
+						)
+					);
+
+					$this->add_control(
+						'pc_position',
+						array(
+							'label'   => __( 'Position', 'cr-teaching-video' ),
+							'type'    => \Elementor\Controls_Manager::SELECT,
+							'default' => 'tr',
+							'options' => array(
+								'tl' => __( 'Top left', 'cr-teaching-video' ),
+								'tr' => __( 'Top right', 'cr-teaching-video' ),
+								'bl' => __( 'Bottom left', 'cr-teaching-video' ),
+								'br' => __( 'Bottom right', 'cr-teaching-video' ),
+							),
+						)
+					);
+
+					$this->add_responsive_control(
+						'pc_offset',
+						array(
+							'label'      => __( 'Distance from the corner', 'cr-teaching-video' ),
+							'type'       => \Elementor\Controls_Manager::SLIDER,
+							'size_units' => array( 'px' ),
+							'range'      => array( 'px' => array( 'min' => 0, 'max' => 80 ) ),
+							'default'    => array( 'unit' => 'px', 'size' => 10 ),
+							'selectors'  => array(
+								'{{WRAPPER}} .cr-video' => '--cr-parts-off:{{SIZE}}{{UNIT}};',
+							),
+						)
+					);
+
+					$this->add_group_control(
+						\Elementor\Group_Control_Typography::get_type(),
+						array(
+							'name'     => 'pc_typo',
+							'selector' => '{{WRAPPER}} .cr-video__parts',
+						)
+					);
+
+					$this->add_control(
+						'pc_color',
+						array(
+							'label'     => __( 'Text colour', 'cr-teaching-video' ),
+							'type'      => \Elementor\Controls_Manager::COLOR,
+							'selectors' => array(
+								'{{WRAPPER}} .cr-video__parts' => 'color:{{VALUE}};',
+							),
+						)
+					);
+
+					$this->add_group_control(
+						\Elementor\Group_Control_Background::get_type(),
+						array(
+							'name'     => 'pc_bg',
+							'label'    => __( 'Background', 'cr-teaching-video' ),
+							'types'    => array( 'classic', 'gradient' ),
+							'selector' => '{{WRAPPER}} .cr-video__parts',
+						)
+					);
+
+					$this->add_responsive_control(
+						'pc_padding',
+						array(
+							'label'      => __( 'Inner spacing', 'cr-teaching-video' ),
+							'type'       => \Elementor\Controls_Manager::DIMENSIONS,
+							'size_units' => array( 'px', 'em' ),
+							'selectors'  => array(
+								'{{WRAPPER}} .cr-video__parts' => 'padding:{{TOP}}{{UNIT}} {{RIGHT}}{{UNIT}} {{BOTTOM}}{{UNIT}} {{LEFT}}{{UNIT}};',
+							),
+						)
+					);
+
+					$this->add_responsive_control(
+						'pc_radius',
+						array(
+							'label'      => __( 'Rounded corners', 'cr-teaching-video' ),
+							'type'       => \Elementor\Controls_Manager::DIMENSIONS,
+							'size_units' => array( 'px', '%' ),
+							'selectors'  => array(
+								'{{WRAPPER}} .cr-video__parts' => 'border-radius:{{TOP}}{{UNIT}} {{RIGHT}}{{UNIT}} {{BOTTOM}}{{UNIT}} {{LEFT}}{{UNIT}};',
+							),
+						)
+					);
+
+					$this->add_group_control(
+						\Elementor\Group_Control_Border::get_type(),
+						array(
+							'name'     => 'pc_border',
+							'label'    => __( 'Border', 'cr-teaching-video' ),
+							'selector' => '{{WRAPPER}} .cr-video__parts',
+						)
+					);
+
+					$this->add_group_control(
+						\Elementor\Group_Control_Box_Shadow::get_type(),
+						array(
+							'name'     => 'pc_shadow',
+							'label'    => __( 'Drop shadow', 'cr-teaching-video' ),
+							'selector' => '{{WRAPPER}} .cr-video__parts',
+						)
+					);
+
+					$this->add_group_control(
+						\Elementor\Group_Control_Text_Shadow::get_type(),
+						array(
+							'name'     => 'pc_tshadow',
+							'label'    => __( 'Text shadow', 'cr-teaching-video' ),
+							'selector' => '{{WRAPPER}} .cr-video__parts',
+						)
+					);
+
+					$this->add_group_control(
+						\Elementor\Group_Control_Css_Filter::get_type(),
+						array(
+							'name'     => 'pc_filter',
+							'label'    => __( 'Filters', 'cr-teaching-video' ),
+							'selector' => '{{WRAPPER}} .cr-video__parts',
+						)
+					);
+
+					$this->end_controls_section();
+				}
+
+				/* ---------------- style: courtesy line ---------------- */
+
+				private function controls_credit() {
+
+					$this->start_controls_section(
+						'section_style_credit',
+						array(
+							'label'     => __( 'Courtesy line', 'cr-teaching-video' ),
+							'tab'       => \Elementor\Controls_Manager::TAB_STYLE,
+							'condition' => array( 'credit_show' => 'yes' ),
+						)
+					);
+
+					$this->add_responsive_control(
+						'cred_align',
+						array(
+							'label'     => __( 'Alignment', 'cr-teaching-video' ),
+							'type'      => \Elementor\Controls_Manager::CHOOSE,
+							'options'   => array(
+								'left'   => array(
+									'title' => __( 'Left', 'cr-teaching-video' ),
+									'icon'  => 'eicon-text-align-left',
+								),
+								'center' => array(
+									'title' => __( 'Centre', 'cr-teaching-video' ),
+									'icon'  => 'eicon-text-align-center',
+								),
+								'right'  => array(
+									'title' => __( 'Right', 'cr-teaching-video' ),
+									'icon'  => 'eicon-text-align-right',
+								),
+							),
+							'selectors' => array(
+								'{{WRAPPER}} .cr-video__credit' => 'text-align:{{VALUE}};',
+							),
+						)
+					);
+
+					$this->add_group_control(
+						\Elementor\Group_Control_Typography::get_type(),
+						array(
+							'name'     => 'cred_typo',
+							'selector' => '{{WRAPPER}} .cr-video__credit',
+						)
+					);
+
+					$this->add_control(
+						'cred_color',
+						array(
+							'label'     => __( 'Text colour', 'cr-teaching-video' ),
+							'type'      => \Elementor\Controls_Manager::COLOR,
+							'selectors' => array(
+								'{{WRAPPER}} .cr-video__credit' => 'color:{{VALUE}};',
+							),
+						)
+					);
+
+					$this->add_control(
+						'cred_link',
+						array(
+							'label'     => __( 'Link colour', 'cr-teaching-video' ),
+							'type'      => \Elementor\Controls_Manager::COLOR,
+							'selectors' => array(
+								'{{WRAPPER}} .cr-video__credit a' => 'color:{{VALUE}};',
+							),
+						)
+					);
+
+					$this->add_control(
+						'cred_link_h',
+						array(
+							'label'     => __( 'Link colour on hover', 'cr-teaching-video' ),
+							'type'      => \Elementor\Controls_Manager::COLOR,
+							'selectors' => array(
+								'{{WRAPPER}} .cr-video__credit a:hover' => 'color:{{VALUE}};',
+							),
+						)
+					);
+
+					$this->add_group_control(
+						\Elementor\Group_Control_Text_Shadow::get_type(),
+						array(
+							'name'     => 'cred_tshadow',
+							'label'    => __( 'Text shadow', 'cr-teaching-video' ),
+							'selector' => '{{WRAPPER}} .cr-video__credit',
+						)
+					);
+
+					$this->add_responsive_control(
+						'cred_margin',
+						array(
+							'label'      => __( 'Outer spacing', 'cr-teaching-video' ),
+							'type'       => \Elementor\Controls_Manager::DIMENSIONS,
+							'size_units' => array( 'px', 'em' ),
+							'selectors'  => array(
+								'{{WRAPPER}} .cr-video__credit' => 'margin:{{TOP}}{{UNIT}} {{RIGHT}}{{UNIT}} {{BOTTOM}}{{UNIT}} {{LEFT}}{{UNIT}};',
+							),
+						)
+					);
+
+					$this->add_responsive_control(
+						'cred_padding',
+						array(
+							'label'      => __( 'Inner spacing', 'cr-teaching-video' ),
+							'type'       => \Elementor\Controls_Manager::DIMENSIONS,
+							'size_units' => array( 'px', 'em' ),
+							'selectors'  => array(
+								'{{WRAPPER}} .cr-video__credit' => 'padding:{{TOP}}{{UNIT}} {{RIGHT}}{{UNIT}} {{BOTTOM}}{{UNIT}} {{LEFT}}{{UNIT}};',
+							),
+						)
+					);
+
+					$this->end_controls_section();
+				}
 
 				private function controls_link() {
 
@@ -1892,14 +4422,310 @@ add_action(
 
 				/* ---------------- render ---------------- */
 
+				/**
+				 * The courtesy line, for films that belong to someone else.
+				 */
+				private function credit_html( $s, $post_id ) {
+
+					if ( 'yes' !== $this->sget( $s, 'credit_show' ) || ! $post_id ) {
+						return '';
+					}
+
+					$name_key = trim( (string) $this->sget( $s, 'credit_name_field', 'source-name' ) );
+					$name     = $name_key ? get_post_meta( $post_id, $name_key, true ) : '';
+					$name     = is_string( $name ) ? trim( $name ) : '';
+
+					if ( '' === $name ) {
+						return '';
+					}
+
+					$url_key = trim( (string) $this->sget( $s, 'credit_url_field', 'source-url' ) );
+					$url     = $url_key ? get_post_meta( $post_id, $url_key, true ) : '';
+					$url     = is_string( $url ) ? trim( $url ) : '';
+
+					$prefix = trim( (string) $this->sget( $s, 'credit_prefix', '' ) );
+					$out    = ( '' !== $prefix ) ? esc_html( $prefix ) . ' ' : '';
+
+					if ( '' !== $url ) {
+						$target = $this->son( $s, 'credit_newtab', true )
+							? ' target="_blank" rel="noopener noreferrer"'
+							: '';
+						$out   .= '<a href="' . esc_url( $url ) . '"' . $target . '>' . esc_html( $name ) . '</a>';
+					} else {
+						$out .= esc_html( $name );
+					}
+
+					return '<div class="cr-video__credit">' . $out . '</div>';
+				}
+
+				/**
+				 * Turn an attribute list into markup. Every value is escaped.
+				 */
+				private function attrs( $attrs ) {
+
+					$html = '';
+
+					foreach ( $attrs as $k => $v ) {
+						if ( null === $v || false === $v ) {
+							continue;
+						}
+						$html .= ' ' . esc_attr( $k ) . '="' . esc_attr( $v ) . '"';
+					}
+
+					return $html;
+				}
+
+				/**
+				 * A teaching filmed in several sittings: one player and a list of
+				 * parts beside it. Clicking a part swaps the player in place.
+				 */
+				private function render_playlist( $s, $parts, $post_id ) {
+
+					$privacy     = $this->son( $s, 'privacy', true );
+					$autonext    = $this->son( $s, 'parts_autonext' );
+					$deeplink    = $this->son( $s, 'parts_deeplink', true );
+					$want_thumbs = $this->son( $s, 'parts_thumbs' );
+					$show_num    = $this->son( $s, 'pln_show', true );
+					$show_len    = $this->son( $s, 'pld_show', true );
+
+					$rows       = array();
+					$needs_ajax = false;
+
+					foreach ( $parts as $i => $part ) {
+
+						$parsed = cr_video_parse_url( $part['url'], $privacy );
+
+						// A row that cannot be read is skipped rather than shown as a
+						// broken player, since the rest of the teaching still works.
+						if ( empty( $parsed ) || 'link' === $parsed['provider'] ) {
+							continue;
+						}
+
+						$thumb     = '';
+						$vimeo_key = '';
+
+						if ( $want_thumbs ) {
+							if ( 'vimeo' === $parsed['provider'] ) {
+								$vimeo_key = $parsed['id'] . ( '' !== $parsed['hash'] ? ':' . $parsed['hash'] : '' );
+
+								// Only the part actually on screen may spend a lookup
+								// while the page is being built. The rest are collected
+								// afterwards, so an archive full of long teachings does
+								// not sit waiting on Vimeo.
+								$meta = cr_video_vimeo_meta( $parsed['id'], $parsed['hash'], ! empty( $rows ) );
+
+								if ( ! empty( $meta['thumb'] ) ) {
+									$thumb = $meta['thumb'];
+								} else {
+									$needs_ajax = true;
+								}
+							} else {
+								$thumb = $parsed['thumb'];
+							}
+						}
+
+						$rows[] = array(
+							'parsed' => $parsed,
+							/* translators: %d: position of this part in the teaching */
+							'title'  => ( '' !== $part['title'] ) ? $part['title'] : sprintf( __( 'Part %d', 'cr-teaching-video' ), $i + 1 ),
+							'length' => $part['length'],
+							'thumb'  => $thumb,
+							'vimeo'  => $vimeo_key,
+						);
+					}
+
+					if ( empty( $rows ) ) {
+						if ( \Elementor\Plugin::$instance->editor->is_edit_mode() ) {
+							echo '<div class="cr-video__notice">'
+								. esc_html__( 'This teaching has parts, but none of their addresses could be read.', 'cr-teaching-video' )
+								. '</div>';
+						}
+						return;
+					}
+
+					$ratio_setting = $this->sget( $s, 'ratio', '56.25' );
+					$ratio         = ( 'custom' === $ratio_setting ) ? '' : floatval( $ratio_setting ) . '%';
+					$style_attr    = $ratio ? ' style="--cr-ratio:' . esc_attr( $ratio ) . '"' : '';
+
+					$first = $rows[0];
+
+					$wrap_classes = array(
+						'cr-video',
+						'cr-video--playlist',
+						'cr-video--' . $first['parsed']['provider'],
+					);
+
+					$pl_attrs = array(
+						'class'            => 'cr-playlist',
+						'data-cr-autonext' => $autonext ? 'yes' : 'no',
+						'data-cr-deeplink' => $deeplink ? 'yes' : 'no',
+					);
+
+					if ( $needs_ajax ) {
+						$pl_attrs['data-cr-ajax']  = admin_url( 'admin-ajax.php' );
+						$pl_attrs['data-cr-nonce'] = wp_create_nonce( 'cr_tv_thumbs' );
+					}
+
+					echo '<div class="' . esc_attr( implode( ' ', $wrap_classes ) ) . '"' . $style_attr . '>'; // phpcs:ignore WordPress.Security.EscapeOutput
+					echo '<div' . $this->attrs( $pl_attrs ) . '>'; // phpcs:ignore WordPress.Security.EscapeOutput
+
+					/* --- the player --- */
+
+					echo '<div class="cr-playlist__player"><div class="cr-video__frame cr-playlist__frame">';
+
+					if ( 'file' === $first['parsed']['provider'] ) {
+						printf(
+							'<video src="%1$s" controls playsinline preload="metadata"%2$s></video>',
+							esc_url( $first['parsed']['file'] ),
+							$first['thumb'] ? ' poster="' . esc_url( $first['thumb'] ) . '"' : '' // phpcs:ignore WordPress.Security.EscapeOutput
+						);
+					} else {
+						$src = $first['parsed']['embed'];
+						if ( $autonext ) {
+							$src .= ( false === strpos( $src, '?' ) ? '?' : '&' ) . 'enablejsapi=1';
+						}
+						printf(
+							'<iframe src="%1$s" title="%2$s" loading="lazy" referrerpolicy="strict-origin-when-cross-origin"'
+							. ' allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"'
+							. ' allowfullscreen></iframe>',
+							esc_url( $src ),
+							esc_attr( $first['title'] )
+						);
+					}
+
+					echo '</div></div>';
+
+					/* --- the list of parts --- */
+
+					$mark_icon = isset( $s['plm_icon'] ) ? $s['plm_icon'] : array();
+					$has_mark  = is_array( $mark_icon ) && ! empty( $mark_icon['value'] );
+
+					echo '<div class="cr-playlist__list">';
+
+					/* A heading above the parts, so the column says what it is. */
+					if ( $this->son( $s, 'pl_header_show', true ) ) {
+
+						$head_text = ( 'custom' === $this->sget( $s, 'pl_header_source', 'title' ) )
+							? trim( (string) $this->sget( $s, 'pl_header_text', '' ) )
+							: ( $post_id ? get_the_title( $post_id ) : '' );
+
+						if ( '' !== $head_text ) {
+
+							$head_tag = $this->sget( $s, 'pl_header_tag', 'h3' );
+
+							if ( ! in_array( $head_tag, array( 'h2', 'h3', 'h4', 'h5', 'h6', 'div', 'p', 'span' ), true ) ) {
+								$head_tag = 'h3';
+							}
+
+							echo '<' . $head_tag . ' class="cr-playlist__heading">' // phpcs:ignore WordPress.Security.EscapeOutput
+								. esc_html( $head_text )
+								. '</' . $head_tag . '>'; // phpcs:ignore WordPress.Security.EscapeOutput
+						}
+					}
+
+					echo '<div class="cr-playlist__items">';
+
+					foreach ( $rows as $i => $row ) {
+
+						$item_attrs = array(
+							'type'               => 'button',
+							'class'              => 'cr-playlist__item' . ( 0 === $i ? ' is-active' : '' ),
+							'data-cr-part-title' => $row['title'],
+							'aria-current'       => ( 0 === $i ) ? 'true' : null,
+						);
+
+						// Deliberately not data-cr-embed, which is what opens the
+						// lightbox. A part switches the player it sits beside.
+						if ( 'file' === $row['parsed']['provider'] ) {
+							$item_attrs['data-cr-part-file'] = $row['parsed']['file'];
+						} else {
+							$item_attrs['data-cr-part-embed'] = $row['parsed']['embed'];
+						}
+
+						if ( '' !== $row['thumb'] ) {
+							$item_attrs['data-cr-part-poster'] = $row['thumb'];
+						}
+						if ( '' !== $row['vimeo'] ) {
+							$item_attrs['data-cr-vimeo'] = $row['vimeo'];
+						}
+
+						echo '<button' . $this->attrs( $item_attrs ) . '>'; // phpcs:ignore WordPress.Security.EscapeOutput
+
+						if ( $show_num ) {
+							echo '<span class="cr-playlist__num">' . esc_html( $i + 1 ) . '</span>';
+						}
+
+						if ( $want_thumbs ) {
+							echo '<span class="cr-playlist__thumb">';
+							if ( '' !== $row['thumb'] ) {
+								printf(
+									'<img src="%s" alt="" loading="lazy" decoding="async">',
+									esc_url( $row['thumb'] )
+								);
+							}
+							echo '</span>';
+						}
+
+						echo '<span class="cr-playlist__body">';
+						echo '<span class="cr-playlist__title">' . esc_html( $row['title'] ) . '</span>';
+
+						if ( $show_len && '' !== $row['length'] ) {
+							echo '<span class="cr-playlist__len">' . esc_html( $row['length'] ) . '</span>';
+						}
+
+						echo '</span>';
+
+						if ( $has_mark ) {
+							echo '<span class="cr-playlist__mark" aria-hidden="true">';
+							\Elementor\Icons_Manager::render_icon( $mark_icon, array( 'aria-hidden' => 'true' ) );
+							echo '</span>';
+						}
+
+						echo '</button>';
+					}
+
+					echo '</div>'; // items
+					echo '</div>'; // list
+					echo '</div>'; // cr-playlist
+
+					echo $this->credit_html( $s, $post_id ); // phpcs:ignore WordPress.Security.EscapeOutput
+
+					echo '</div>'; // cr-video
+				}
+
 				protected function render() {
 
 					$s       = $this->get_settings_for_display();
 					$post_id = $this->current_post_id();
-					$url     = '';
+
+					/* --- Does this teaching come in parts? --- */
+
+					$parts = array();
+
+					if ( $this->son( $s, 'parts_enable', true )
+						&& $post_id
+						&& 'manual' !== $s['url_mode'] ) {
+						$parts = cr_video_get_parts( $post_id, $this->sget( $s, 'parts_field', 'parts' ) );
+					}
+
+					// One row is a video that happens to live in a repeater, not a
+					// playlist. Playlist chrome around a single video looks broken.
+					$is_playlist = ( count( $parts ) > 1 );
+					$behavior    = $this->sget( $s, 'multi_behavior', 'playlist' );
+
+					if ( $is_playlist && ( 'playlist' === $behavior || ( 'inline' === $s['display'] && 'first' !== $behavior ) ) ) {
+						$this->render_playlist( $s, $parts, $post_id );
+						return;
+					}
+
+					/* --- Otherwise one video, found the way it always was --- */
+
+					$url = '';
 
 					if ( 'manual' === $s['url_mode'] ) {
 						$url = isset( $s['manual_url'] ) ? $s['manual_url'] : '';
+					} elseif ( ! empty( $parts ) ) {
+						$url = $parts[0]['url'];
 					} elseif ( $post_id ) {
 						$keys = array_filter( array_map( 'trim', explode( ',', (string) $s['field_keys'] ) ) );
 						foreach ( $keys as $key ) {
@@ -1922,17 +4748,19 @@ add_action(
 						return;
 					}
 
-					$title = $post_id ? get_the_title( $post_id ) : '';
+					$title         = $post_id ? get_the_title( $post_id ) : '';
 					$ratio_setting = $this->sget( $s, 'ratio', '56.25' );
 					$ratio         = ( 'custom' === $ratio_setting ) ? '' : floatval( $ratio_setting ) . '%';
+					$credit        = $this->credit_html( $s, $post_id );
 
 					/* --- Not embeddable: offer a clean way out --- */
 
 					if ( 'link' === $video['provider'] ) {
 						printf(
-							'<div class="cr-video cr-video--link"><a class="cr-video__external" href="%1$s" target="_blank" rel="noopener noreferrer">%2$s <span aria-hidden="true">&#8599;</span></a></div>',
+							'<div class="cr-video cr-video--link"><a class="cr-video__external" href="%1$s" target="_blank" rel="noopener noreferrer">%2$s <span aria-hidden="true">&#8599;</span></a>%3$s</div>',
 							esc_url( $video['raw'] ),
-							esc_html( $s['link_text'] )
+							esc_html( $s['link_text'] ),
+							$credit // phpcs:ignore WordPress.Security.EscapeOutput
 						);
 						return;
 					}
@@ -1942,38 +4770,18 @@ add_action(
 						'cr-video--' . $video['provider'],
 						'cr-video--pos-' . $this->sget( $s, 'play_position', 'center' ),
 						'cr-video--badge-' . $this->sget( $s, 'badge_position', 'br' ),
+						'cr-video--parts-' . $this->sget( $s, 'pc_position', 'tr' ),
 					);
-					if ( 'yes' === $this->sget( $s, 'play_reveal' ) ) {
+					if ( $this->son( $s, 'play_reveal' ) ) {
 						$wrap_classes[] = 'cr-video--play-reveal';
+					}
+					if ( $is_playlist ) {
+						$wrap_classes[] = 'cr-video--has-parts';
 					}
 
 					$style_attr = $ratio ? ' style="--cr-ratio:' . esc_attr( $ratio ) . '"' : '';
 
-					/* --- Inline player --- */
-
-					if ( 'inline' === $s['display'] ) {
-						echo '<div class="' . esc_attr( implode( ' ', $wrap_classes ) ) . '"' . $style_attr . '><div class="cr-video__frame">';
-
-						if ( 'file' === $video['provider'] ) {
-							printf(
-								'<video src="%1$s" controls playsinline preload="metadata"></video>',
-								esc_url( $video['file'] )
-							);
-						} else {
-							printf(
-								'<iframe src="%1$s" title="%2$s" loading="lazy" referrerpolicy="strict-origin-when-cross-origin"'
-								. ' allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"'
-								. ' allowfullscreen></iframe>',
-								esc_url( $video['embed'] ),
-								esc_attr( $title )
-							);
-						}
-
-						echo '</div></div>';
-						return;
-					}
-
-					/* --- Thumbnail that opens the lightbox --- */
+					/* --- Featured image and thumbnail, shared by both modes --- */
 
 					$featured = ( $post_id && has_post_thumbnail( $post_id ) )
 						? get_the_post_thumbnail_url( $post_id, 'large' )
@@ -1989,7 +4797,7 @@ add_action(
 					if ( 'vimeo' === $video['provider']
 						&& '' === $video['thumb']
 						&& $needs_provider_thumb
-						&& 'yes' === $this->sget( $s, 'vimeo_thumbs', 'yes' ) ) {
+						&& $this->son( $s, 'vimeo_thumbs', true ) ) {
 						$vimeo_meta = cr_video_vimeo_meta( $video['id'], $video['hash'] );
 						if ( ! empty( $vimeo_meta['thumb'] ) ) {
 							$video['thumb'] = $vimeo_meta['thumb'];
@@ -2008,9 +4816,49 @@ add_action(
 							$thumb = $featured ? $featured : $video['thumb'];
 					}
 
+					/* --- Inline player --- */
+
+					if ( 'inline' === $s['display'] ) {
+
+						echo '<div class="' . esc_attr( implode( ' ', $wrap_classes ) ) . '"' . $style_attr . '><div class="cr-video__frame">'; // phpcs:ignore WordPress.Security.EscapeOutput
+
+						if ( 'file' === $video['provider'] ) {
+							// A self-hosted file shows a black rectangle until someone
+							// presses play, unless it is given a poster.
+							printf(
+								'<video src="%1$s" controls playsinline preload="metadata"%2$s></video>',
+								esc_url( $video['file'] ),
+								$thumb ? ' poster="' . esc_url( $thumb ) . '"' : '' // phpcs:ignore WordPress.Security.EscapeOutput
+							);
+						} else {
+							printf(
+								'<iframe src="%1$s" title="%2$s" loading="lazy" referrerpolicy="strict-origin-when-cross-origin"'
+								. ' allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"'
+								. ' allowfullscreen></iframe>',
+								esc_url( $video['embed'] ),
+								esc_attr( $title )
+							);
+						}
+
+						echo '</div>';
+						echo $credit; // phpcs:ignore WordPress.Security.EscapeOutput
+						echo '</div>';
+						return;
+					}
+
+					/* --- Thumbnail --- */
+
 					$badge = '';
 					if ( 'yes' === $s['show_badge'] && $post_id && ! empty( $s['badge_field'] ) ) {
 						$badge = get_post_meta( $post_id, trim( $s['badge_field'] ), true );
+					}
+
+					// A teaching in parts rarely carries its own length, so add the
+					// parts together when every one of them is known.
+					if ( 'yes' === $s['show_badge']
+						&& '' === trim( (string) $badge )
+						&& $is_playlist ) {
+						$badge = cr_video_parts_runtime( $parts );
 					}
 
 					if ( 'yes' === $s['show_badge']
@@ -2025,60 +4873,66 @@ add_action(
 						}
 					}
 
-					/* Lightbox styling travels with the trigger, because the
-					   lightbox itself lives at the end of the page. */
-					$lb = array_filter(
-						array(
-							'--cr-lb-max'          => $this->len( $this->sget( $s, 'lb_max', array() ) ),
-							'--cr-lb-ratio'        => $this->len( $this->sget( $s, 'lb_ratio', array() ) ),
-							'--cr-lb-radius'       => $this->len( $this->sget( $s, 'lb_radius', array() ) ),
-							'--cr-lb-pad'          => $this->len( $this->sget( $s, 'lb_pad', array() ) ),
-							'--cr-lb-backdrop'     => $this->sget( $s, 'lb_backdrop' ),
-							'--cr-lb-blur'         => $this->len( $this->sget( $s, 'lb_blur', array() ) ),
-							'--cr-lb-close-size'   => $this->len( $this->sget( $s, 'lb_close_size', array() ) ),
-							'--cr-lb-close-radius' => $this->len( $this->sget( $s, 'lb_close_radius', array() ) ),
-							'--cr-lb-close-bw'     => $this->len( $this->sget( $s, 'lb_close_bw', array() ) ),
-							'--cr-lb-close-bg'     => $this->sget( $s, 'lb_close_bg' ),
-							'--cr-lb-close-fg'     => $this->sget( $s, 'lb_close_fg' ),
-							'--cr-lb-close-bc'     => $this->sget( $s, 'lb_close_bc' ),
-							'--cr-lb-close-bg-h'   => $this->sget( $s, 'lb_close_bg_h' ),
-							'--cr-lb-close-fg-h'   => $this->sget( $s, 'lb_close_fg_h' ),
-							'--cr-lb-cap-color'    => $this->sget( $s, 'lb_cap_color' ),
-							'--cr-lb-cap-size'     => $this->len( $this->sget( $s, 'lb_cap_size', array() ) ),
-						),
-						function ( $v ) {
-							return '' !== $v && null !== $v;
-						}
-					);
+					/* The lightbox lives at the end of the page, so Elementor styles it
+					   through rules scoped to this element's id. The script stamps that id
+					   on the lightbox each time it opens. */
+					$lb_pos = $this->sget( $s, 'lb_close_pos', 'in-tr' );
+					$lb_map = array( 'outside' => 'out-tr', 'inside' => 'in-tr' );
+					if ( isset( $lb_map[ $lb_pos ] ) ) {
+						$lb_pos = $lb_map[ $lb_pos ];
+					}
 
-					$trigger_attrs = array(
-						'type'                      => 'button',
-						'class'                     => 'cr-video__frame',
-						'data-cr-title'             => $title,
-						'data-cr-lb'                => wp_json_encode( $lb ),
-						'data-cr-lb-close'          => $this->sget( $s, 'lb_close_pos', 'outside' ),
-						'data-cr-lb-backdropclose'  => ( 'yes' === $this->sget( $s, 'lb_backdrop_close', 'yes' ) ) ? 'yes' : 'no',
-						'data-cr-autoplay'          => ( 'yes' === $this->sget( $s, 'lb_autoplay', 'yes' ) ) ? 'yes' : 'no',
-						'data-cr-caption'           => ( 'yes' === $this->sget( $s, 'lb_caption', 'yes' ) ) ? 'yes' : 'no',
-						'aria-label'                => $title
-							/* translators: %s: video title */
-							? sprintf( __( 'Play video: %s', 'cr-teaching-video' ), $title )
-							: __( 'Play video', 'cr-teaching-video' ),
-					);
+					// A teaching in several parts belongs on its own page, where the
+					// whole playlist lives and the address can be shared. Only a single
+					// video opens in the lightbox.
+					$as_link = ( $is_playlist && 'link' === $behavior && $post_id && get_permalink( $post_id ) );
 
-					if ( 'file' === $video['provider'] ) {
-						$trigger_attrs['data-cr-file'] = $video['file'];
+					if ( $as_link ) {
+
+						$newtab = ( 'yes' === $this->sget( $s, 'multi_newtab' ) );
+
+						$trigger_attrs = array(
+							'class'      => 'cr-video__frame',
+							'href'       => get_permalink( $post_id ),
+							'target'     => $newtab ? '_blank' : null,
+							'rel'        => $newtab ? 'noopener noreferrer' : null,
+							'aria-label' => $title
+								/* translators: %s: teaching title */
+								? sprintf( __( 'Watch: %s', 'cr-teaching-video' ), $title )
+								: __( 'Watch this teaching', 'cr-teaching-video' ),
+						);
+
+						$tag = 'a';
+
 					} else {
-						$trigger_attrs['data-cr-embed'] = $video['embed'];
+
+						$trigger_attrs = array(
+							'type'                     => 'button',
+							'class'                    => 'cr-video__frame',
+							'data-cr-title'            => $title,
+							'data-cr-owner'            => $this->get_id(),
+							'data-cr-lb-close'         => $lb_pos,
+							'data-cr-lb-closelabel'    => $this->sget( $s, 'lb_close_label', __( 'Close video', 'cr-teaching-video' ) ),
+							'data-cr-lb-backdropclose' => $this->son( $s, 'lb_backdrop_close', true ) ? 'yes' : 'no',
+							'data-cr-autoplay'         => $this->son( $s, 'lb_autoplay', true ) ? 'yes' : 'no',
+							'data-cr-caption'          => $this->son( $s, 'lb_caption', true ) ? 'yes' : 'no',
+							'aria-label'               => $title
+								/* translators: %s: video title */
+								? sprintf( __( 'Play video: %s', 'cr-teaching-video' ), $title )
+								: __( 'Play video', 'cr-teaching-video' ),
+						);
+
+						if ( 'file' === $video['provider'] ) {
+							$trigger_attrs['data-cr-file'] = $video['file'];
+						} else {
+							$trigger_attrs['data-cr-embed'] = $video['embed'];
+						}
+
+						$tag = 'button';
 					}
 
-					$attr_html = '';
-					foreach ( $trigger_attrs as $k => $v ) {
-						$attr_html .= ' ' . esc_attr( $k ) . '="' . esc_attr( $v ) . '"';
-					}
-
-					echo '<div class="' . esc_attr( implode( ' ', $wrap_classes ) ) . '"' . $style_attr . '>';
-					echo '<button' . $attr_html . '>'; // phpcs:ignore WordPress.Security.EscapeOutput
+					echo '<div class="' . esc_attr( implode( ' ', $wrap_classes ) ) . '"' . $style_attr . '>'; // phpcs:ignore WordPress.Security.EscapeOutput
+					echo '<' . $tag . $this->attrs( $trigger_attrs ) . '>'; // phpcs:ignore WordPress.Security.EscapeOutput
 
 					if ( $thumb ) {
 						printf(
@@ -2106,7 +4960,36 @@ add_action(
 						echo '<span class="cr-video__badge">' . esc_html( trim( $badge ) ) . '</span>';
 					}
 
-					echo '</button></div>';
+					// How many sittings this teaching was filmed over, so a card in a
+					// listing reads as one teaching rather than one recording.
+					if ( $is_playlist
+						&& $this->son( $s, 'parts_count_show', true )
+						&& in_array( $behavior, array( 'link', 'first' ), true ) ) {
+
+						$wording = (string) $this->sget( $s, 'parts_count_text', '%d parts' );
+						$wording = ( false === strpos( $wording, '%d' ) ) ? $wording . ' %d' : $wording;
+
+						echo '<span class="cr-video__parts">'
+							. esc_html( sprintf( $wording, count( $parts ) ) )
+							. '</span>';
+					}
+
+					echo '</' . $tag . '>'; // phpcs:ignore WordPress.Security.EscapeOutput
+
+					/* The close button's icon is stored here and copied into the
+					   lightbox when it opens, so it can come from the icon library
+					   like any other Elementor icon. Hidden, so screen readers and
+					   search engines never see it twice. */
+					$close_icon = isset( $s['lb_close_icon'] ) ? $s['lb_close_icon'] : array();
+					if ( ! $as_link && is_array( $close_icon ) && ! empty( $close_icon['value'] ) ) {
+						echo '<span class="cr-video__lbicon" hidden>';
+						\Elementor\Icons_Manager::render_icon( $close_icon, array( 'aria-hidden' => 'true' ) );
+						echo '</span>';
+					}
+
+					echo $credit; // phpcs:ignore WordPress.Security.EscapeOutput
+
+					echo '</div>';
 				}
 			}
 		}
@@ -2190,6 +5073,28 @@ if ( ! class_exists( 'CR_TV_GitHub_Updater' ) ) {
 					'headers' => $this->api_headers(),
 				)
 			);
+
+			if ( ! is_wp_error( $response ) && 404 === (int) wp_remote_retrieve_response_code( $response ) && '' === $this->token ) {
+				// No release published yet: fall back to the newest tag.
+				$tags = wp_remote_get(
+					'https://api.github.com/repos/' . $this->repo . '/tags?per_page=1',
+					array( 'timeout' => 10, 'headers' => $this->api_headers() )
+				);
+				if ( ! is_wp_error( $tags ) && 200 === (int) wp_remote_retrieve_response_code( $tags ) ) {
+					$list = json_decode( wp_remote_retrieve_body( $tags ), true );
+					if ( ! empty( $list[0]['name'] ) && ! empty( $list[0]['zipball_url'] ) ) {
+						$data = array(
+							'version'   => ltrim( (string) $list[0]['name'], 'vV' ),
+							'zip'       => (string) $list[0]['zipball_url'],
+							'notes'     => '',
+							'published' => '',
+							'url'       => 'https://github.com/' . $this->repo,
+						);
+						set_transient( $this->cache_key, $data, 3 * HOUR_IN_SECONDS );
+						return $data;
+					}
+				}
+			}
 
 			if ( is_wp_error( $response ) || 200 !== (int) wp_remote_retrieve_response_code( $response ) ) {
 				$code = is_wp_error( $response ) ? 0 : (int) wp_remote_retrieve_response_code( $response );
@@ -2496,8 +5401,14 @@ if ( ! class_exists( 'CR_TV_GitHub_Updater' ) ) {
 }
 
 add_action(
-	'admin_init',
+	'init',
 	function () {
+
+		// Registered on init, not admin_init, so the automatic background
+		// updates (which run from WP-Cron, outside the admin) also see it.
+		if ( ! is_admin() && ! wp_doing_cron() && ! ( defined( 'WP_CLI' ) && WP_CLI ) ) {
+			return;
+		}
 
 		// Set the repository either in wp-config.php with
 		// define( 'CR_TV_GITHUB_REPO', 'your-name/cr-teaching-video' );
