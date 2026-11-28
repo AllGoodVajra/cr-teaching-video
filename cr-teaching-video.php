@@ -5,7 +5,7 @@
  * GitHub Plugin URI: AllGoodVajra/cr-teaching-video
  * Update URI:        https://github.com/AllGoodVajra/cr-teaching-video
  * Description:       One Elementor widget that plays YouTube videos, YouTube playlists, Vimeo videos and self-hosted files from a custom field, with a fully stylable lightbox. Works out the platform on its own, so no source field and no Dynamic Visibility are needed.
- * Version:           1.7.0
+ * Version:           1.7.1
  * Requires at least: 6.0
  * Requires PHP:      7.4
  * Author:            Built for chamtrul-rinpoche.com
@@ -51,6 +51,24 @@
  *   month, with a per-page limit so a large grid never stalls.
  * - Optional duration badge straight from Vimeo when the Length field is empty.
  * - A "Refresh video thumbnails" link on the Plugins screen.
+ *
+ * ---------------------------------------------------------------------------
+ * WHAT IS NEW IN 1.7.1
+ *
+ * - The parts list can be told never to grow taller than the player (from the
+ *   1.6.4 work that was never installed). Style tab > playlist > "Never taller
+ *   than the player". On by default on desktop, off on tablet and phone.
+ *
+ * WHAT IS NEW IN 1.7.0
+ *
+ * - Updates come from GitHub (AllGoodVajra/cr-teaching-video). No widget changes.
+ *
+ * WHAT IS NEW IN 1.6.4
+ *
+ * - The parts list can be told never to grow taller than the player. It becomes
+ *   exactly as tall as the player at every screen width and the parts scroll
+ *   inside it, which a pixel height could not do, since the player is as tall
+ *   as a share of its own width and both change with the window.
  *
  * ---------------------------------------------------------------------------
  * WHAT IS NEW IN 1.6.3
@@ -157,7 +175,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'CR_TEACHING_VIDEO_VERSION', '1.7.0' );
+define( 'CR_TEACHING_VIDEO_VERSION', '1.7.1' );
 
 /* ========================================================================== *
  * 1. THE URL READER
@@ -716,6 +734,7 @@ if ( ! function_exists( 'cr_video_assets' ) ) {
 .cr-playlist__player{flex:1 1 auto;min-width:0;width:100%}
 .cr-playlist__list{flex:0 0 auto;box-sizing:border-box;width:320px;
   display:flex;flex-direction:column;min-height:0;
+  align-self:var(--cr-pl-self,auto);
   margin:0;padding:0;list-style:none}
 
 /* The heading sits above the scrolling area, so it stays put while the parts
@@ -723,10 +742,30 @@ if ( ! function_exists( 'cr_video_assets' ) ) {
 .cr-playlist__heading{flex:0 0 auto;margin:0 0 10px;
   font-size:17px;line-height:1.35;font-weight:600;color:inherit}
 
-/* Only this part scrolls. With no height set it runs its full length, so an
-   unset control simply does nothing. */
+/* Holds the scrolling parts.
+
+   The player is as tall as a share of its own width, so its height changes with
+   the window and cannot be written down as a number. To keep the list from
+   growing past it, the parts inside are lifted out of the flow, which leaves
+   this box contributing no height of its own. The player is then the only thing
+   setting the height of the row, the list is stretched to match it, and the
+   parts fill whatever is left under the heading.
+
+   The floor only exists for the case where that goes wrong. If the list is ever
+   matched to the player while sitting above or below it, there is no height to
+   take, and without a floor the parts would collapse to nothing and paint over
+   whatever follows. Four ems keeps one part on screen and the rest reachable,
+   which reads as a setting to fix rather than as content that vanished. It is
+   far below any real player, so it never binds when things are set up right. */
+.cr-playlist__scroll{flex:1 1 auto;position:relative;
+  min-height:var(--cr-pl-scroll-min,0)}
+
+/* Only this part scrolls. With nothing set it runs its full length, so an
+   untouched widget renders exactly as it did before. */
 .cr-playlist__items{display:flex;flex-direction:column;gap:8px;
-  min-height:0;max-height:none;overflow-y:auto}
+  min-height:0;overflow-y:auto;
+  position:var(--cr-pl-items-pos,static);inset:0;
+  max-height:var(--cr-pl-items-mh,var(--cr-pl-mh,none))}
 .cr-playlist__item{position:relative;display:flex;align-items:center;gap:12px;
   width:100%;box-sizing:border-box;margin:0;padding:10px;
   text-align:left;cursor:pointer;font:inherit;color:inherit;
@@ -3229,9 +3268,47 @@ add_action(
 								'px' => array( 'min' => 120, 'max' => 1200 ),
 								'vh' => array( 'min' => 10, 'max' => 100 ),
 							),
-							'description' => __( 'Leave this empty and the list runs its full length. Give it a height and anything taller scrolls inside the list, with the heading staying put above it.', 'cr-teaching-video' ),
+							'description' => __( 'Leave this empty and the list runs its full length. Give it a height and anything taller scrolls inside the list, with the heading staying put above it. Ignored while "Never taller than the player" is on, since the player is setting the height then.', 'cr-teaching-video' ),
 							'selectors'   => array(
-								'{{WRAPPER}} .cr-playlist__items' => 'max-height:{{SIZE}}{{UNIT}};overflow-y:auto;',
+								'{{WRAPPER}} .cr-playlist' => '--cr-pl-mh:{{SIZE}}{{UNIT}};',
+							),
+						)
+					);
+
+					/* The list cannot be told to be the player's height as a number,
+					   because the player is as tall as a share of its own width and both
+					   change with the window. Instead the parts are lifted out of the
+					   flow, which leaves the player as the only child setting the height
+					   of the row, and the list is stretched to it.
+
+					   This only makes sense while the list sits beside the player. Above
+					   or below it there is nothing to take the height from, so the
+					   control is hidden in that case and both smaller screens are set to
+					   "no" out of the box, since that is where the list drops underneath.
+					   "No" is written out in full rather than left absent, so a desktop
+					   "yes" cannot leak down into those breakpoints. */
+					$this->add_responsive_control(
+						'pl_match',
+						array(
+							'label'                => __( 'Never taller than the player', 'cr-teaching-video' ),
+							'type'                 => \Elementor\Controls_Manager::SELECT,
+							'default'              => 'yes',
+							'tablet_default'       => 'no',
+							'mobile_default'       => 'no',
+							'options'              => array(
+								'yes' => __( 'Match the height of the player', 'cr-teaching-video' ),
+								'no'  => __( 'Run its own length', 'cr-teaching-video' ),
+							),
+							'description'          => __( 'The list becomes exactly as tall as the player at every screen width and the parts scroll inside it. Turn this off wherever the list sits above or below the player instead of beside it.', 'cr-teaching-video' ),
+							'condition'            => array(
+								'pl_dir' => array( 'row', 'row-reverse' ),
+							),
+							'selectors_dictionary' => array(
+								'yes' => '--cr-pl-self:stretch;--cr-pl-items-pos:absolute;--cr-pl-items-mh:none;--cr-pl-scroll-min:4em',
+								'no'  => '--cr-pl-self:auto;--cr-pl-items-pos:static;--cr-pl-items-mh:var(--cr-pl-mh,none);--cr-pl-scroll-min:0',
+							),
+							'selectors'            => array(
+								'{{WRAPPER}} .cr-playlist' => '{{VALUE}};',
 							),
 						)
 					);
@@ -4623,7 +4700,7 @@ add_action(
 						}
 					}
 
-					echo '<div class="cr-playlist__items">';
+					echo '<div class="cr-playlist__scroll"><div class="cr-playlist__items">';
 
 					foreach ( $rows as $i => $row ) {
 
@@ -4684,7 +4761,7 @@ add_action(
 						echo '</button>';
 					}
 
-					echo '</div>'; // items
+					echo '</div></div>'; // items, scroll
 					echo '</div>'; // list
 					echo '</div>'; // cr-playlist
 

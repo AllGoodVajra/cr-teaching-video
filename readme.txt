@@ -1,7 +1,7 @@
 === Teaching Video Widget ===
 Requires at least: 6.0
 Requires PHP: 7.4
-Stable tag: 1.7.0
+Stable tag: 1.7.1
 License: GPLv2 or later
 
 One Elementor widget that plays YouTube videos, YouTube playlists, Vimeo
@@ -84,8 +84,8 @@ heading level, with alignment, typography, colour, background, border, corner
 rounding, shadow, filters and spacing. It sits above the scrolling area, so it
 stays in place while the parts scroll under it.
 
-Parts list: which side of the player it sits on, per device, its width,
-maximum height, spacing, background, border, corner rounding and shadow.
+Parts list: which side of the player it sits on, per device, its width, whether
+it matches the player height or runs its own length, maximum height, spacing, background, border, corner rounding and shadow.
 
 Parts list items: spacing, alignment, corner rounding, and separate resting,
 hover and playing states for background, border, shadow and filters. The
@@ -123,6 +123,23 @@ Fixes an issue where the playlist of parts was collapsed to 0px height when
 the "Tallest the list may get" slider was left at 0, leaving only the first
 video visible. Also ensures inline video players on single templates
 automatically show the playlist when a teaching comes in parts.
+
+== Upgrading from 1.6.3 ==
+
+Straight replacement, nothing to re-set.
+
+There is a new setting in the Parts list section, "Never taller than the
+player". It is on for desktop and off for tablet and phone, which matches where
+the list sits beside the player and where it drops underneath.
+
+With it on, the list is exactly as tall as the player however wide the window
+is, and the parts scroll inside it. A pixel height could never do that, because
+the player is as tall as a share of its own width, so it grows and shrinks with
+the window while a fixed number does not. If there are fewer parts than fit,
+the panel simply has space below the last one.
+
+"Tallest the list may get" still works and is what applies wherever this new
+setting is off, which is why both are kept.
 
 == Upgrading from 1.6.2 ==
 
